@@ -175,6 +175,17 @@ final class ValueWriter {
     }
 
     /**
+     * Whether a declared call's receiver is written by a declaration or the bot's name: a record no plugin declares is
+     * a shape of the bot's data, written as its constructor ({@link #record}) only as a value of its own, never as the
+     * receiver a plugin's link is called on.
+     */
+    private boolean declaredReceiver(Object receiver, Names names) {
+        if (!(receiver instanceof Record) || names.botName(receiver).isPresent()) return true;
+        return grammar.components().stream().map(ValueGrammar::classOf)
+                .anyMatch(type -> type != null && type.isInstance(receiver));
+    }
+
+    /**
      * A {@code Supplier} part, {@code () -> Screens.ARENA.fight}: what it answers, written as the body of a lambda that
      * takes nothing (2026-11-06). Its value names a thing the bot declares later than the value naming it.
      */
@@ -387,7 +398,7 @@ final class ValueWriter {
             return Optional.of(creation);
         }
         if (receiver) {
-            if (parts.isEmpty()) return Optional.empty();
+            if (parts.isEmpty() || !declaredReceiver(parts.getFirst(), names)) return Optional.empty();
             Optional<Expression> on = ofClass(factory.get().owner(), parts.getFirst(), names);
             if (on.isEmpty()) return Optional.empty();
             MethodInvocation link = names.ast.newMethodInvocation();
