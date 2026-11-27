@@ -162,6 +162,24 @@ class ValueGrammarTest {
         assertTrue(written.sameJava(java("new Color(255, 0, 0)")), "the same tree as the Java a person writes");
     }
 
+    /** A shape of the bot's, read off a row: a record no plugin declares (2026-11-27). */
+    record Visit(String app, int times) {}
+
+    /** A record no plugin declares is written as its canonical constructor, in a list too. */
+    @Test
+    void aRecordNoPluginDeclaresIsWrittenAsItsConstructor() throws NoSuchMethodException {
+        Type visits = ValueGrammarTest.class.getDeclaredMethod("visits").getGenericReturnType();
+        JavaValue written = GRAMMAR.spellData(visits, List.of(new Visit("Brave", 2), new Visit("Chrome", 0)))
+                .orElseThrow();
+        assertEquals("List.of(new ValueGrammarTest.Visit(\"Brave\", 2), new ValueGrammarTest.Visit(\"Chrome\", 0))",
+                written.source());
+        assertEquals("new ValueGrammarTest.Visit(\"\", 0)",
+                GRAMMAR.spellData(Visit.class, new Visit("", 0)).orElseThrow().source());
+    }
+
+    @SuppressWarnings("unused")
+    private static List<Visit> visits() { return List.of(); }
+
     // ---- writing -------------------------------------------------------------------------------------------
 
     @Test

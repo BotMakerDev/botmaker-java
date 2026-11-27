@@ -16,6 +16,7 @@ import org.eclipse.jdt.core.dom.Name;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -149,6 +150,31 @@ final class ValueWriter {
     }
 
     /**
+     * A record no plugin declares — a shape of the bot's, {@code Shapes.RecentApp} (2026-11-27) — written as its
+     * canonical constructor over its components, each by its declared type: {@code new Shapes.RecentApp("Brave",
+     * "2 days ago")}. Empty when a component cannot be written.
+     */
+    private Optional<Expression> record(Object value, Names names) {
+        Class<?> type = value.getClass();
+        ClassInstanceCreation creation = names.ast.newClassInstanceCreation();
+        creation.setType(names.ast.newSimpleType(names.of(type)));
+        @SuppressWarnings("unchecked")
+        List<Expression> arguments = creation.arguments();
+        for (RecordComponent component : type.getRecordComponents()) {
+            Object part;
+            try {
+                part = component.getAccessor().invoke(value);
+            } catch (ReflectiveOperationException | RuntimeException unread) {
+                return Optional.empty();
+            }
+            Optional<Expression> written = type(component.getGenericType(), part, names);
+            if (written.isEmpty()) return Optional.empty();
+            arguments.add(written.get());
+        }
+        return Optional.of(creation);
+    }
+
+    /**
      * A {@code Supplier} part, {@code () -> Screens.ARENA.fight}: what it answers, written as the body of a lambda that
      * takes nothing (2026-11-06). Its value names a thing the bot declares later than the value naming it.
      */
@@ -194,7 +220,7 @@ final class ValueWriter {
             ComponentType<?> chosen = grammar.writerOf(type, value);
             return chosen == null ? Optional.empty() : call(chosen, value, names);
         }
-        return Optional.empty();
+        return value instanceof Record ? record(value, names) : Optional.empty();
     }
 
     /**

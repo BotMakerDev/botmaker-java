@@ -5,6 +5,14 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
+## [Unreleased]
+
+### Added
+
+- A record no plugin declares, a shape of the bot's own, is written as its canonical constructor over its
+  components, each by its declared type: `new Shapes.RecentApp("Brave", "2 days ago")`, in a `List.of(…)` too. A
+  run keeps rows it read into the bot's private params this way.
+
 ## [0.4.2] — 2026-11-24
 
 ### Changed
