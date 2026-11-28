@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **An import is no reason to keep a file** (2026-11-28): `TypeDelete.refusal` no longer counts another file's import
+  of what the file declares, and `TypeDelete.withoutImportsOf` gives those files without the import, to write with
+  the delete.
+
 - A record no plugin declares, a shape of the bot's own, is written as its canonical constructor over its
   components, each by its declared type: `new Shapes.RecentApp("Brave", "2 days ago")`, in a `List.of(…)` too. A
   run keeps rows it read into the bot's private params this way.
