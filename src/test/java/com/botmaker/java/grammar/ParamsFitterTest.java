@@ -23,7 +23,7 @@ class ParamsFitterTest {
     private static final String STARTING = """
             package com.refbot.params.bot;
 
-            import com.botmaker.plugin.api.params.Param;
+            import com.botmaker.bot.params.Param;
             import java.time.Duration;
 
             @Param
@@ -40,7 +40,7 @@ class ParamsFitterTest {
     private static final String MINE = """
             package com.refbot.params.bot;
 
-            import com.botmaker.plugin.api.params.Param;
+            import com.botmaker.bot.params.Param;
             import com.refbot.Mode;
             import java.time.Duration;
 
@@ -187,7 +187,7 @@ class ParamsFitterTest {
         Path backups = bot.resolve(".botmaker/values-removed");
         String mine = MINE.replace("\n    public String account() { return \"main\"; }\n", "");
         write(params.resolve(FILE), mine);
-        write(params.resolve("sdk/Gone.java"), "package com.refbot.params.sdk;\nimport com.botmaker.plugin.api.params.Param;\n@Param\npublic class Gone {}\n");
+        write(params.resolve("sdk/Gone.java"), "package com.refbot.params.sdk;\nimport com.botmaker.bot.params.Param;\n@Param\npublic class Gone {}\n");
         String fields = "package com.refbot.params;\npublic final class Parameters {\n    @Param public static int a = 1;\n}\n";
         write(params.resolve("Parameters.java"), fields);
         write(starting.resolve(FILE), STARTING);
@@ -230,8 +230,8 @@ class ParamsFitterTest {
         String starting = """
                 package com.refbot.params.bot;
 
-                import com.botmaker.plugin.api.params.Pool;
-                import com.botmaker.plugin.api.params.Pools;
+                import com.botmaker.bot.pools.Pool;
+                import com.botmaker.bot.pools.Pools;
 
                 @Pools
                 public final class FarmPools {

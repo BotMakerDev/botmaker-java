@@ -20,7 +20,7 @@ class ParamValuesTest {
     private static final String GROUP = """
             package com.refbot.params.bot;
 
-            import com.botmaker.plugin.api.params.Param;
+            import com.botmaker.bot.params.Param;
 
             @Param
             public class Progress {
@@ -77,7 +77,7 @@ class ParamValuesTest {
     /** Another library's {@code @Param.Shown} says nothing about when a value changes (doc 36). */
     @Test
     void aForeignShownIsNoDuringARunMark() {
-        String foreign = GROUP.replace("import com.botmaker.plugin.api.params.Param;", "import other.lib.Param;");
+        String foreign = GROUP.replace("import com.botmaker.bot.params.Param;", "import other.lib.Param;");
         String disk = foreign.replace("return 1;", "return 7;");
 
         assertEquals(foreign, ParamValues.withRunsValues(LATEST, foreign, foreign, disk), "the run's value is not taken");

@@ -7,7 +7,7 @@ import com.botmaker.java.grammar.BotNames;
 import com.botmaker.java.grammar.JavaValue;
 import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.ValueTypes;
-import com.botmaker.plugin.api.params.Pool;
+import com.botmaker.bot.pools.Pool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,7 +31,7 @@ class PoolReaderTest {
             package com.bot.params.bot;
 
             import com.bot.Hero;
-            import com.botmaker.plugin.api.params.Param;
+            import com.botmaker.bot.params.Param;
             import java.util.List;
 
             @Param
@@ -80,8 +80,8 @@ class PoolReaderTest {
                 import com.bot.Account;
                 import com.bot.Hero;
                 import com.bot.Names;
-                import com.botmaker.plugin.api.params.Pool;
-                import com.botmaker.plugin.api.params.Pools;
+                import com.botmaker.bot.pools.Pool;
+                import com.botmaker.bot.pools.Pools;
                 import java.util.List;
 
                 import static com.bot.Hero.CYRA;
@@ -172,8 +172,8 @@ class PoolReaderTest {
                 package com.bot.params.bot;
 
                 import com.bot.Account;
-                import com.botmaker.plugin.api.params.Pool;
-                import com.botmaker.plugin.api.params.Pools;
+                import com.botmaker.bot.pools.Pool;
+                import com.botmaker.bot.pools.Pools;
 
                 @Pools
                 public final class FarmPools {
@@ -249,8 +249,8 @@ class PoolReaderTest {
         String group = """
                 package com.bot.params.bot;
 
-                import com.botmaker.plugin.api.params.Pool;
-                import com.botmaker.plugin.api.params.Pools;
+                import com.botmaker.bot.pools.Pool;
+                import com.botmaker.bot.pools.Pools;
 
                 @Pools
                 public final class FarmPools {
