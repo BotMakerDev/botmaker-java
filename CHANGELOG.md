@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **`edit.BotsWriter`** (2026-11-29, plan `2026-11-29-bot-calls-local.md` phase 5): the text of a bot's
+  `<base>.calls.Bots`, one `public static final CalledBot` per bot its pom links, named UPPER_SNAKE after the
+  artifactId (`botmaker-google-sign-in` → `BOTMAKER_GOOGLE_SIGN_IN`; a second bot of one name takes its owner's),
+  built as a JDT tree.
+
 - **An import is no reason to keep a file** (2026-11-28): `TypeDelete.refusal` no longer counts another file's import
   of what the file declares, and `TypeDelete.withoutImportsOf` gives those files without the import, to write with
   the delete.
