@@ -46,6 +46,38 @@ class ImportManagerSourcesTest {
                 importFor("/* package com.old; */\npackage com.bot.tools;\nclass Helper {}\n"));
     }
 
+    /** A type its plugin moved: the bot's old import of its simple name would collide, so it goes. */
+    @Test
+    void anImportOfAnotherTypeByTheSameSimpleNameIsReplaced() {
+        String source = "package com.bot;\nimport com.old.Where;\nimport java.util.List;\nclass Here {}\n";
+        CompilationUnit here = BotParser.syntax(source);
+        ASTRewrite rewriter = ASTRewrite.create(here.getAST());
+        ImportManager.addImportReplacing(here, rewriter, "com.now.Where");
+        List<String> imports = BotParser.syntax(AstRewriteHelper.applyRewrite(rewriter, source)).imports().stream()
+                .map(each -> each.toString().strip()).toList();
+
+        assertEquals(List.of("import java.util.List;", "import com.now.Where;"), imports);
+
+        String both = "package com.bot;\nimport com.old.Where;\nimport com.now.Where;\nclass Here {}\n";
+        CompilationUnit twice = BotParser.syntax(both);
+        ASTRewrite healing = ASTRewrite.create(twice.getAST());
+        ImportManager.addImportReplacing(twice, healing, "com.now.Where");
+        assertEquals(List.of("import com.now.Where;"), BotParser.syntax(AstRewriteHelper.applyRewrite(healing, both))
+                .imports().stream().map(each -> each.toString().strip()).toList());
+    }
+
+    /** Code the user writes keeps the file's import: its other lines may still mean that type. */
+    @Test
+    void aPlainImportRemovesNothing() {
+        String source = "package com.bot;\nimport java.util.List;\nclass Here {}\n";
+        CompilationUnit here = BotParser.syntax(source);
+        ASTRewrite rewriter = ASTRewrite.create(here.getAST());
+        ImportManager.addImport(here, rewriter, "java.awt.List");
+        assertEquals(List.of("import java.util.List;", "import java.awt.List;"),
+                BotParser.syntax(AstRewriteHelper.applyRewrite(rewriter, source)).imports().stream()
+                        .map(each -> each.toString().strip()).toList());
+    }
+
     @Test
     void aLineInsideATextBlockIsNoPackage() {
         assertEquals(null, importFor("""

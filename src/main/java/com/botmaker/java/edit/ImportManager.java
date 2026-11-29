@@ -183,6 +183,37 @@ public class ImportManager {
     }
 
     /**
+     * {@link #addImport(CompilationUnit, ASTRewrite, String)}, first removing each single import of another type by
+     * the same simple name (2026-11-29), for a write that replaces a whole value the host owns, a plugin's: the value
+     * names the type as the plugin declares it now, so an import left from a package the plugin moved it out of could
+     * only collide. Done before the already-imported check, so a file that holds both already loses the old one too.
+     * Not for code the user writes, whose other lines may still mean the old type.
+     */
+    public static void addImportReplacing(CompilationUnit cu, ASTRewrite rewriter, String binaryOrCanonicalName) {
+        String qualifiedClassName = importable(binaryOrCanonicalName);
+        if (cu == null || qualifiedClassName == null || !qualifiedClassName.contains(".")) return;
+        removeClashes(cu, rewriter, qualifiedClassName);
+        addImport(cu, rewriter, qualifiedClassName);
+    }
+
+    /** A type the file needs no import for (its own package, {@code java.lang}) removes nothing. */
+    private static void removeClashes(CompilationUnit cu, ASTRewrite rewriter, String qualifiedClassName) {
+        String targetPackage = packageOf(qualifiedClassName);
+        if (targetPackage.isEmpty() || targetPackage.equals("java.lang")) return;
+        if (cu.getPackage() != null && cu.getPackage().getName().getFullyQualifiedName().equals(targetPackage)) return;
+        String simpleName = qualifiedClassName.substring(qualifiedClassName.lastIndexOf('.') + 1);
+        ListRewrite listRewrite = rewriter.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY);
+        for (Object queued : listRewrite.getRewrittenList()) {
+            ImportDeclaration imp = (ImportDeclaration) queued;
+            if (imp.isOnDemand() || imp.isStatic()) continue;
+            String name = imp.getName().getFullyQualifiedName();
+            if (!name.equals(qualifiedClassName) && name.substring(name.lastIndexOf('.') + 1).equals(simpleName)) {
+                listRewrite.remove(imp, null);
+            }
+        }
+    }
+
+    /**
      * Resolves a simple class name to its fully-qualified name, in three ordered tiers:
      *
      * <ol>

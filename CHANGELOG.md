@@ -17,6 +17,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   components, each by its declared type: `new Shapes.RecentApp("Brave", "2 days ago")`, in a `List.of(…)` too. A
   run keeps rows it read into the bot's private params this way.
 
+### Fixed
+
+- **A plugin's value written replaces an import of the same simple name** (2026-11-29):
+  `ImportManager.addImportReplacing` removes a single import of another type named as the one it adds, which would
+  collide; a plugin's type that moved package (the SDK's `NeedsYou`) left the bot's file importing both after a
+  screen's setup was written. Plain `addImport`, for code the user writes, removes nothing.
+
 ## [0.4.2] — 2026-11-24
 
 ### Changed
