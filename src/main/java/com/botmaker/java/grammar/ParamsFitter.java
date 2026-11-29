@@ -5,6 +5,7 @@ package com.botmaker.java.grammar;
 
 import com.botmaker.java.parse.JavaLevel;
 import com.botmaker.bot.params.Param;
+import com.botmaker.plugin.api.meta.Migrate;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.ASTMatcher;
 import org.eclipse.jdt.core.dom.ASTVisitor;
@@ -12,6 +13,7 @@ import org.eclipse.jdt.core.dom.Annotation;
 import org.eclipse.jdt.core.dom.Block;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.MarkerAnnotation;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Modifier;
@@ -269,6 +271,41 @@ public final class ParamsFitter {
             return Optional.of(call.getName().getIdentifier());
         }
         return Optional.empty();
+    }
+
+    /**
+     * The rename rule {@link #renameTarget} reads, as a tree of {@code ast}: {@code @Migrate(Group.class) static <type>
+     * from(@Migrate.Self Group self) { return self.to(); }}. Its file must import {@link Migrate}.
+     */
+    @SuppressWarnings("unchecked")
+    public static MethodDeclaration renameRule(AST ast, String group, String from, String to, Type type) {
+        String migrate = Migrate.class.getSimpleName();
+        SingleMemberAnnotation mark = ast.newSingleMemberAnnotation();
+        mark.setTypeName(ast.newSimpleName(migrate));
+        TypeLiteral owner = ast.newTypeLiteral();
+        owner.setType(ast.newSimpleType(ast.newSimpleName(group)));
+        mark.setValue(owner);
+        MarkerAnnotation selfMark = ast.newMarkerAnnotation();
+        selfMark.setTypeName(ast.newName(new String[] {migrate, Migrate.Self.class.getSimpleName()}));
+        SingleVariableDeclaration self = ast.newSingleVariableDeclaration();
+        self.modifiers().add(selfMark);
+        self.setType(ast.newSimpleType(ast.newSimpleName(group)));
+        self.setName(ast.newSimpleName("self"));
+        MethodInvocation call = ast.newMethodInvocation();
+        call.setExpression(ast.newSimpleName("self"));
+        call.setName(ast.newSimpleName(to));
+        ReturnStatement returned = ast.newReturnStatement();
+        returned.setExpression(call);
+        Block body = ast.newBlock();
+        body.statements().add(returned);
+        MethodDeclaration rule = ast.newMethodDeclaration();
+        rule.modifiers().add(mark);
+        rule.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
+        rule.setReturnType2(JavaLevel.copy(ast, type));
+        rule.setName(ast.newSimpleName(from));
+        rule.parameters().add(self);
+        rule.setBody(body);
+        return rule;
     }
 
     /** Whether {@code written} names the class {@code group}, as the imports of its file resolve it. */

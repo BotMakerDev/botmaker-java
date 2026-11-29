@@ -3,6 +3,14 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.java.edit.helpers.AstRewriteHelper;
+import com.botmaker.plugin.api.meta.Migrate;
+import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.MethodDeclaration;
+import org.eclipse.jdt.core.dom.TypeDeclaration;
+import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -11,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static com.botmaker.java.parse.JavaLevel.LATEST;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -251,6 +260,26 @@ class ParamsFitterTest {
                         + "    public Pool<String> accounts()");
         assertTrue(ParamsFitter.fit(LATEST, added, mine).contains("Pool.of(\"main\", \"alt\")"));
         assertTrue(ParamsFitter.fit(LATEST, added, mine).contains("more()"), "a pool the starting copy adds");
+    }
+
+    @Test
+    void aRuleItWritesIsOneItReads() {
+        CompilationUnit unit = SourceParser.parse(LATEST, STARTING);
+        AST ast = unit.getAST();
+        TypeDeclaration group = (TypeDeclaration) unit.types().getFirst();
+        MethodDeclaration tries = group.getMethods()[0];
+        ASTRewrite rewrite = ASTRewrite.create(ast);
+        rewrite.getListRewrite(group, TypeDeclaration.BODY_DECLARATIONS_PROPERTY)
+                .insertLast(ParamsFitter.renameRule(ast, "RunChoices", "attempts", "tries", tries.getReturnType2()), null);
+        ImportDeclaration migrate = ast.newImportDeclaration();
+        migrate.setName(ast.newName(Migrate.class.getName()));
+        rewrite.getListRewrite(unit, CompilationUnit.IMPORTS_PROPERTY).insertLast(migrate, null);
+        String written = AstRewriteHelper.applyRewrite(rewrite, STARTING);
+
+        TypeDeclaration back = (TypeDeclaration) SourceParser.parse(LATEST, written).types().getFirst();
+        MethodDeclaration rule = back.getMethods()[back.getMethods().length - 1];
+        assertEquals("attempts", rule.getName().getIdentifier());
+        assertEquals(Optional.of("tries"), ParamsFitter.renameTarget(rule), written);
     }
 
     /** The rewrite lays out a body it copies: these tests read what is written, not how it is spaced. */
