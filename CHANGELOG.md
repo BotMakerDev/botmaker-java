@@ -5,7 +5,7 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
-## [Unreleased]
+## [0.5.0] — 2026-11-30
 
 ### Added
 
@@ -31,6 +31,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `ImportManager.addImportReplacing` removes a single import of another type named as the one it adds, which would
   collide; a plugin's type that moved package (the SDK's `NeedsYou`) left the bot's file importing both after a
   screen's setup was written. Plain `addImport`, for code the user writes, removes nothing.
+
+### Changed
+
+- Built against botmaker-studio-api 0.22.0 (was 0.20.0).
 
 ## [0.4.2] — 2026-11-24
 
