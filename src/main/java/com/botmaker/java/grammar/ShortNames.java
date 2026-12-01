@@ -6,13 +6,16 @@ package com.botmaker.java.grammar;
 import com.botmaker.java.parse.JavaLevel;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
 import org.eclipse.jdt.core.dom.ChildListPropertyDescriptor;
+import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ExpressionMethodReference;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SimpleType;
 import org.eclipse.jdt.core.dom.StructuralPropertyDescriptor;
 
 import java.util.ArrayList;
@@ -115,6 +118,53 @@ public final class ShortNames {
             else replace(name, now);
         }
         return root;
+    }
+
+    /**
+     * {@code value} as it may be written into {@code unit}: each class it imports whose simple name {@code unit}
+     * declares a type of, a member type too, written in full and not imported, since inside its class that type hides
+     * the import (2026-12-01: a screen class {@code Account} made {@code Account::login} name the screen). A file that
+     * hides none of its names takes {@code value} as it is.
+     */
+    public static JavaValue fittedTo(JavaValue value, CompilationUnit unit) {
+        String pkg = unit.getPackage() == null ? "" : unit.getPackage().getName().getFullyQualifiedName() + ".";
+        Map<String, String> declared = new HashMap<>();
+        unit.accept(new ASTVisitor() {
+            @Override
+            public void preVisit(ASTNode node) {
+                if (node instanceof AbstractTypeDeclaration type) {
+                    String name = type.getName().getIdentifier();
+                    declared.putIfAbsent(name, type.isPackageMemberTypeDeclaration() ? pkg + name : "");
+                }
+            }
+        });
+        Map<String, String> hidden = new HashMap<>();
+        for (String each : value.imports()) {
+            String own = declared.get(simple(each));
+            if (own != null && !own.equals(each)) hidden.put(simple(each), each);
+        }
+        if (hidden.isEmpty()) return value;
+
+        Expression node = JavaLevel.copy(JavaLevel.of(value.node()).newAst(), value.node());
+        List<SimpleName> written = new ArrayList<>();
+        node.accept(new ASTVisitor() {
+            @Override
+            public boolean visit(SimpleName name) {
+                if (hidden.containsKey(name.getIdentifier())
+                        && (namesAType(name) || name.getLocationInParent() == SimpleType.NAME_PROPERTY)) {
+                    written.add(name);
+                }
+                return false;
+            }
+        });
+        for (SimpleName name : written) {
+            Name full = node.getAST().newName(hidden.get(name.getIdentifier()));
+            if (name == node) node = full;
+            else replace(name, full);
+        }
+        List<String> imports = new ArrayList<>(value.imports());
+        imports.removeAll(hidden.values());
+        return JavaValue.built(node, imports);
     }
 
     /** Whether {@code simple} may stand for {@code canonical}: free, or already that class. Takes it when free. */
