@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **`BlockCatalog.CALL_BOT`** (2026-12-02): *Call a Bot*, a built-in block writing bot-api's `Calls.call(Bots.X)`,
+  offered whatever a bot's plugins, since calling a bot is bot-api's, not a plugin's.
 - **`ShortNames.fittedTo(value, unit)`** (2026-12-01): a value as it may be written into one file, each class it
   imports whose simple name the file declares a type of, a member type too, written in full and not imported.
 

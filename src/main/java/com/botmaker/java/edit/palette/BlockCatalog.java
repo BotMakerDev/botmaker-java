@@ -3,9 +3,11 @@
 
 package com.botmaker.java.edit.palette;
 
+import com.botmaker.bot.calls.Calls;
 import com.botmaker.java.edit.palette.BlockType.ControlFlow;
 import com.botmaker.java.edit.palette.BlockType.ControlFlow.Kind;
 import com.botmaker.java.edit.palette.BlockType.EnumDecl;
+import com.botmaker.java.edit.palette.BlockType.LibraryCall;
 import com.botmaker.java.edit.palette.BlockType.MethodMember;
 import com.botmaker.java.edit.palette.BlockType.VarDecl;
 import com.botmaker.java.edit.palette.Initializer.BoolLit;
@@ -96,6 +98,13 @@ public final class BlockCatalog {
     public static final BlockType METHOD_DECLARATION =
             new MethodMember("METHOD_DECLARATION", "Declare Function", FUNCTIONS);
     public static final BlockType DECLARE_ENUM = new EnumDecl("DECLARE_ENUM", "Define Enum", VARIABLES);
+    /**
+     * Runs a bot this one links and waits for its end (2026-12-02): bot-api's {@code Calls.call}, which every bot has
+     * whatever its plugins, so the host offers it, the one call in this list. Its slot takes a constant of the bot's
+     * {@code calls/Bots.java}.
+     */
+    public static final BlockType CALL_BOT =
+            new LibraryCall("CALL_BOT", "Call a Bot", FUNCTIONS, Calls.class, "call", List.of());
 
     // Vision stood here — FIND_IMAGE, CLICK_IMAGE, WAIT_FOR_IMAGE on ImageFinder/ImageClicker/ImageWaiter, and
     // FIND_IMAGE_ACTIONS, the body-carrying find. All four named an SDK facade and all four are gone; the
@@ -144,7 +153,7 @@ public final class BlockCatalog {
             WHILE, FOR, FOR_CLASSIC, DO_WHILE,
             BREAK, CONTINUE, YIELD, RETURN, THROW, ASSERT,
             DECLARE_VARIABLE, ASSIGNMENT,
-            FUNCTION_CALL, METHOD_DECLARATION);
+            FUNCTION_CALL, CALL_BOT, METHOD_DECLARATION);
 
     /** All insertable blocks in palette/menu display order. */
     public static List<BlockType> all() {
