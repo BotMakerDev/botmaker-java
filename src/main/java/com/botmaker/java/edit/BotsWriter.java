@@ -17,10 +17,8 @@ import org.eclipse.jdt.core.dom.Assignment;
 import org.eclipse.jdt.core.dom.Block;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.PrimitiveType;
 import org.eclipse.jdt.core.dom.ReturnStatement;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
-import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.Javadoc;
@@ -188,7 +186,6 @@ public final class BotsWriter {
         return out.isEmpty() ? "bot" : out.toString();
     }
 
-    private static final Set<String> PRIMITIVES = Set.of("boolean", "char", "int", "long", "double", "float");
 
     /** {@code public static Name name() { return new Name(); }} */
     private static MethodDeclaration builderMethod(AST ast, String type, String method) {
@@ -258,9 +255,7 @@ public final class BotsWriter {
         m.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
         m.setReturnType2(ast.newSimpleType(ast.newSimpleName(builder)));
         SingleVariableDeclaration value = ast.newSingleVariableDeclaration();
-        Type type = PRIMITIVES.contains(setter.type()) ? ast.newPrimitiveType(PrimitiveType.toCode(setter.type()))
-                : ast.newSimpleType(ast.newName(setter.type()));
-        value.setType(type);
+        value.setType(TakesWriter.typeOf(ast, setter.type()));
         value.setName(ast.newSimpleName("v"));
         m.parameters().add(value);
         MethodInvocation set = ast.newMethodInvocation();

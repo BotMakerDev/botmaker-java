@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Removed
 
 - `BotAnnotation.PARAM_FROM_CALLER` (2026-12-03): bot-api's `@Param.FromCaller` is gone, so the entry below is void.
+- With it, `TakesWriter` and `BotsWriter` write a setter of any type (generics, arrays), and `TypeNodes.wholeName`
+  spells a type with every class whole.
 
 ### Added
 

@@ -16,7 +16,6 @@ import org.eclipse.jdt.core.dom.MethodDeclaration;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.dom.PackageDeclaration;
-import org.eclipse.jdt.core.dom.PrimitiveType;
 import org.eclipse.jdt.core.dom.ReturnStatement;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.StringLiteral;
@@ -49,15 +48,12 @@ public final class TakesWriter {
     public static final String CLASS = "Takes";
     public static final String PACKAGE = "calls";
 
-    private static final Set<String> PRIMITIVES = Set.of("boolean", "char", "int", "long", "double", "float", "byte",
-            "short");
-
     /**
      * One parameter of the bot.
      *
      * @param group  its group's qualified name
      * @param method its method's name
-     * @param type   its type: a primitive, or a qualified name
+     * @param type   its type as Java, every class whole: {@code int}, {@code java.util.List<a.Point>}
      * @param why    empty when a caller can set it; otherwise the words saying why not
      */
     public record Parameter(String group, String method, String type, String why) {
@@ -229,8 +225,10 @@ public final class TakesWriter {
         return declared;
     }
 
-    private static Type typeOf(AST ast, String name) {
-        if (PRIMITIVES.contains(name)) return ast.newPrimitiveType(PrimitiveType.toCode(name));
-        return ast.newSimpleType(ast.newName(name));
+    /** {@code written}, any type with its names whole, as a node of {@code ast}: generics and arrays too. */
+    static Type typeOf(AST ast, String written) {
+        Type parsed = SourceParser.type(JavaLevel.of(ast), written);
+        if (parsed == null) throw new IllegalArgumentException("not a type: " + written);
+        return JavaLevel.copy(ast, parsed);
     }
 }

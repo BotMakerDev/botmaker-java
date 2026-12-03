@@ -125,6 +125,24 @@ public final class TypeNodes {
         };
     }
 
+    /**
+     * {@code type} with every class in it whole, its type arguments and bounds too, so another file can write it with
+     * no import: as {@link #resolvedName}, through the whole type.
+     */
+    public static String wholeName(Type type, UnaryOperator<String> bare) {
+        return switch (type) {
+            case null -> "";
+            case ParameterizedType generic -> wholeName(generic.getType(), bare) + "<"
+                    + ((List<?>) generic.typeArguments()).stream().map(each -> wholeName((Type) each, bare))
+                    .collect(Collectors.joining(", ")) + ">";
+            case ArrayType array -> wholeName(array.getElementType(), bare) + "[]".repeat(array.getDimensions());
+            case WildcardType wildcard -> wildcard.getBound() == null ? "?"
+                    : (wildcard.isUpperBound() ? "? extends " : "? super ") + wholeName(wildcard.getBound(), bare);
+            default -> named(type).map(name -> name.whole() ? name.name() : bare.apply(name.name()))
+                    .orElseGet(() -> written(type));
+        };
+    }
+
     private static String joined(List<?> types, String separator) {
         return types.stream().map(each -> written((Type) each)).collect(Collectors.joining(separator));
     }
