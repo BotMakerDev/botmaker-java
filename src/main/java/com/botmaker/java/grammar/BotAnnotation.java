@@ -61,6 +61,8 @@ public enum BotAnnotation {
     PARAM_SHOWN(Param.Shown.class),
     /** When a run last wrote a parameter's value, on its method in {@code params/} (2026-11-04). */
     PARAM_KEPT(Param.Kept.class),
+    /** A parameter a called bot takes from its caller, on its method in {@code starting-params/} (2026-12-03). */
+    PARAM_FROM_CALLER(Param.FromCaller.class),
     /** A group of pools, beside the {@code @Param} groups in {@code params/}: several runs dealt (2026-11-15). */
     POOLS(Pools.class),
     /** A refactor that guessed, on a bot's function (2026-09-27). No earlier name: it began in the contract. */

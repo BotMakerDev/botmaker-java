@@ -3,7 +3,6 @@
 
 package com.botmaker.java.edit;
 
-import com.botmaker.bot.calls.Link;
 import com.botmaker.java.edit.helpers.AstRewriteHelper;
 import com.botmaker.java.grammar.SourceFormatter;
 import com.botmaker.java.grammar.SourceParser;
@@ -46,6 +45,10 @@ public final class LinksFile {
     /** The class's simple name; it lives beside {@link BotsWriter#CLASS} in {@link BotsWriter#PACKAGE}. */
     public static final String CLASS = "Links";
 
+    /** bot-api's {@code Link}, removed 2026-12-03; this class goes in plan {@code 2026-12-03-called-bot-inputs} phase 4. */
+    private static final String LINK = "com.botmaker.bot.calls.Link";
+    private static final String LINK_SIMPLE = "Link";
+
     /** A parameter: the qualified name of its {@code @Param} group and its method's name. */
     public record Ref(String owner, String method) {
         /** The group's simple name. */
@@ -74,7 +77,7 @@ public final class LinksFile {
         rewrite.set(cu, CompilationUnit.PACKAGE_PROPERTY, pkg, null);
         Map<String, String> written = spelling(entries);
         ListRewrite imports = rewrite.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY);
-        if (!entries.isEmpty()) imports.insertLast(importOf(ast, Link.class.getName()), null);
+        if (!entries.isEmpty()) imports.insertLast(importOf(ast, LINK), null);
         for (Map.Entry<String, String> each : written.entrySet()) {
             if (!each.getKey().equals(each.getValue())) imports.insertLast(importOf(ast, each.getKey()), null);
         }
@@ -158,7 +161,7 @@ public final class LinksFile {
     /** Each group's qualified name and how the file writes it: its simple name for the first of that name. */
     private static Map<String, String> spelling(List<Entry> entries) {
         Map<String, String> written = new LinkedHashMap<>();
-        Set<String> taken = new HashSet<>(Set.of(Link.class.getSimpleName(), CLASS));
+        Set<String> taken = new HashSet<>(Set.of(LINK_SIMPLE, CLASS));
         for (Entry entry : entries) {
             List<Ref> all = new ArrayList<>(List.of(entry.mine()));
             all.addAll(entry.theirs());
@@ -182,7 +185,7 @@ public final class LinksFile {
 
     private static FieldDeclaration constant(AST ast, Entry entry, String name, Map<String, String> written) {
         MethodInvocation chain = ast.newMethodInvocation();
-        chain.setExpression(ast.newSimpleName(Link.class.getSimpleName()));
+        chain.setExpression(ast.newSimpleName(LINK_SIMPLE));
         chain.setName(ast.newSimpleName("of"));
         chain.arguments().add(reference(ast, entry.mine(), written));
         for (Ref theirs : entry.theirs()) {
@@ -197,7 +200,7 @@ public final class LinksFile {
         fragment.setInitializer(chain);
         FieldDeclaration field = ast.newFieldDeclaration(fragment);
         ParameterizedType linkType = ast.newParameterizedType(
-                ast.newSimpleType(ast.newSimpleName(Link.class.getSimpleName())));
+                ast.newSimpleType(ast.newSimpleName(LINK_SIMPLE)));
         linkType.typeArguments().add(ast.newWildcardType());
         field.setType(linkType);
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));

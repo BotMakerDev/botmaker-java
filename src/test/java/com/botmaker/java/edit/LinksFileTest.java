@@ -8,17 +8,8 @@ import com.botmaker.java.edit.LinksFile.Ref;
 import com.botmaker.java.grammar.SourceParser;
 import com.botmaker.java.parse.JavaLevel;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import javax.tools.JavaCompiler;
-import javax.tools.ToolProvider;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,37 +57,6 @@ class LinksFileTest {
         assertEquals(List.of(), LinksFile.read(JavaLevel.LATEST, "not java {"));
     }
 
-    @Test
-    void theWrittenFileCompiles(@TempDir Path root) throws IOException {
-        Map<String, String> groups = Map.of(
-                MINE, group(MINE, "String account() { return \"\"; }\n    public java.time.Duration giveUpAfter() {"
-                        + " return java.time.Duration.ZERO; }"),
-                SIGN_IN, group(SIGN_IN, "String account() { return \"\"; }\n    public java.time.Duration patience() {"
-                        + " return java.time.Duration.ZERO; }"),
-                SIGN_OUT, group(SIGN_OUT, "String account() { return \"\"; }"));
-        List<String> files = new ArrayList<>();
-        for (Map.Entry<String, String> each : groups.entrySet()) files.add(write(root, each.getKey(), each.getValue()));
-        files.add(write(root, "com.mybot.calls.Links", LinksFile.source(JavaLevel.LATEST, "com.mybot", TWO)));
-
-        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        ByteArrayOutputStream errors = new ByteArrayOutputStream();
-        List<String> args = new ArrayList<>(List.of("-d", root.resolve("out").toString(),
-                "-cp", System.getProperty("java.class.path")));
-        args.addAll(files);
-        int exit = javac.run(null, null, errors, args.toArray(String[]::new));
-        assertEquals(0, exit, errors.toString());
-    }
-
-    private static String group(String qualified, String members) {
-        int dot = qualified.lastIndexOf('.');
-        return "package " + qualified.substring(0, dot) + ";\n\nimport com.botmaker.bot.params.Param;\n\n@Param\npublic class "
-                + qualified.substring(dot + 1) + " {\n    public " + members + "\n}\n";
-    }
-
-    private static String write(Path root, String qualified, String source) throws IOException {
-        Path file = root.resolve(qualified.replace('.', '/') + ".java");
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, source);
-        return file.toString();
-    }
+    // theWrittenFileCompiles went with bot-api's Link (2026-12-03): no file written here compiles any more, and this
+    // class goes in plan 2026-12-03-called-bot-inputs phase 4.
 }

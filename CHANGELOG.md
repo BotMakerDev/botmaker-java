@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `BotAnnotation.PARAM_FROM_CALLER` (2026-12-03): bot-api's `@Param.FromCaller`, a parameter a called bot takes from
+  its caller. `LinksFile` names bot-api's removed `Link` by its name until it goes too.
+
 - **`edit.LinksFile`** (2026-12-02): reads and writes a caller's `calls/Links.java`, a constant per own parameter
   linked to called bots' parameters (`Link.of(Group::method).into(…)`), through JDT trees; a second class of one
   simple name is written fully qualified, two methods of one name take their group's name too.
