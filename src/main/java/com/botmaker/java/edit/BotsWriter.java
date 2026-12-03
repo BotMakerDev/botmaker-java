@@ -3,14 +3,24 @@
 
 package com.botmaker.java.edit;
 
+import com.botmaker.bot.calls.Call;
+import com.botmaker.bot.calls.CallResult;
 import com.botmaker.bot.calls.CalledBot;
+import com.botmaker.bot.calls.Calls;
 import com.botmaker.java.edit.helpers.AstRewriteHelper;
 import com.botmaker.java.edit.helpers.CommentText;
 import com.botmaker.java.grammar.SourceFormatter;
 import com.botmaker.java.grammar.SourceParser;
 import com.botmaker.java.parse.JavaLevel;
 import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.Assignment;
+import org.eclipse.jdt.core.dom.Block;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.PrimitiveType;
+import org.eclipse.jdt.core.dom.ReturnStatement;
+import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
+import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
 import org.eclipse.jdt.core.dom.Javadoc;
@@ -27,6 +37,8 @@ import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -44,7 +56,15 @@ public final class BotsWriter {
     public static final String PACKAGE = "calls";
 
     /** A bot the pom links, at the version it pins. */
-    public record Pinned(CalledBot bot, String version) {}
+    public record Pinned(CalledBot bot, String version, List<TakesWriter.Setter> takes) {
+        public Pinned {
+            takes = List.copyOf(takes);
+        }
+
+        public Pinned(CalledBot bot, String version) {
+            this(bot, version, List.of());
+        }
+    }
 
     private BotsWriter() {}
 
@@ -61,6 +81,11 @@ public final class BotsWriter {
             ImportDeclaration imp = ast.newImportDeclaration();
             imp.setName(ast.newName(CalledBot.class.getName()));
             rewrite.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY).insertLast(imp, null);
+            for (Class<?> used : List.of(Call.class, CallResult.class, Calls.class)) {
+                ImportDeclaration more = ast.newImportDeclaration();
+                more.setName(ast.newName(used.getName()));
+                rewrite.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY).insertLast(more, null);
+            }
         }
         TypeDeclaration type = ast.newTypeDeclaration();
         type.setName(ast.newSimpleName(CLASS));
@@ -83,8 +108,16 @@ public final class BotsWriter {
                 TypeDeclaration.BODY_DECLARATIONS_PROPERTY);
         Set<String> taken = new HashSet<>();
         int at = 0;
+        Map<Pinned, String> names = new LinkedHashMap<>();
         for (Pinned pinned : bots) {
-            body.insertAt(constant(written.getAST(), pinned, uniqueName(pinned.bot(), taken)), at++, null);
+            String name = uniqueName(pinned.bot(), taken);
+            body.insertAt(constant(written.getAST(), pinned, name), at++, null);
+            names.put(pinned, name);
+        }
+        for (Pinned pinned : bots) {
+            String name = names.get(pinned);
+            body.insertLast(builderMethod(written.getAST(), camel(name, true), camel(name, false)), null);
+            body.insertLast(builder(written.getAST(), pinned, name), null);
         }
         return SourceFormatter.format(level, AstRewriteHelper.applyRewrite(members, skeleton));
     }
@@ -141,6 +174,112 @@ public final class BotsWriter {
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.FINAL_KEYWORD));
         return field;
+    }
+
+    /** {@code GOOGLE_SIGN_IN} as {@code GoogleSignIn} ({@code upper}) or {@code googleSignIn}. */
+    static String camel(String constant, boolean upper) {
+        StringBuilder out = new StringBuilder();
+        for (String word : constant.split("_")) {
+            if (word.isEmpty()) continue;
+            String lower = word.toLowerCase(Locale.ROOT);
+            boolean capital = upper || !out.isEmpty();
+            out.append(capital ? Character.toUpperCase(lower.charAt(0)) + lower.substring(1) : lower);
+        }
+        return out.isEmpty() ? "bot" : out.toString();
+    }
+
+    private static final Set<String> PRIMITIVES = Set.of("boolean", "char", "int", "long", "double", "float");
+
+    /** {@code public static Name name() { return new Name(); }} */
+    private static MethodDeclaration builderMethod(AST ast, String type, String method) {
+        MethodDeclaration m = ast.newMethodDeclaration();
+        m.setName(ast.newSimpleName(method));
+        m.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
+        m.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
+        m.setReturnType2(ast.newSimpleType(ast.newSimpleName(type)));
+        ClassInstanceCreation made = ast.newClassInstanceCreation();
+        made.setType(ast.newSimpleType(ast.newSimpleName(type)));
+        ReturnStatement result = ast.newReturnStatement();
+        result.setExpression(made);
+        Block block = ast.newBlock();
+        block.statements().add(result);
+        m.setBody(block);
+        return m;
+    }
+
+    /** The builder of one linked bot: a setter per thing it takes, then {@code run()}. */
+    private static TypeDeclaration builder(AST ast, Pinned pinned, String constant) {
+        String name = camel(constant, true);
+        TypeDeclaration type = ast.newTypeDeclaration();
+        type.setName(ast.newSimpleName(name));
+        type.setJavadoc(javadoc(ast, CommentText.inside("A call of " + pinned.bot().coordinate()
+                + ", with what it takes: written by BotMaker from its Takes, never by hand.")));
+        type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
+        type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
+        type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.FINAL_KEYWORD));
+        MethodInvocation start = ast.newMethodInvocation();
+        start.setExpression(ast.newSimpleName(Calls.class.getSimpleName()));
+        start.setName(ast.newSimpleName("bot"));
+        start.arguments().add(ast.newSimpleName(constant));
+        VariableDeclarationFragment fragment = ast.newVariableDeclarationFragment();
+        fragment.setName(ast.newSimpleName("call"));
+        fragment.setInitializer(start);
+        FieldDeclaration field = ast.newFieldDeclaration(fragment);
+        field.setType(ast.newSimpleType(ast.newSimpleName(Call.class.getSimpleName())));
+        field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PRIVATE_KEYWORD));
+        type.bodyDeclarations().add(field);
+        MethodDeclaration hidden = ast.newMethodDeclaration();
+        hidden.setConstructor(true);
+        hidden.setName(ast.newSimpleName(name));
+        hidden.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PRIVATE_KEYWORD));
+        hidden.setBody(ast.newBlock());
+        type.bodyDeclarations().add(hidden);
+        for (TakesWriter.Setter setter : pinned.takes()) type.bodyDeclarations().add(setter(ast, name, setter));
+        MethodDeclaration run = ast.newMethodDeclaration();
+        run.setName(ast.newSimpleName("run"));
+        run.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
+        run.setReturnType2(ast.newSimpleType(ast.newSimpleName(CallResult.class.getSimpleName())));
+        MethodInvocation go = ast.newMethodInvocation();
+        go.setExpression(ast.newSimpleName("call"));
+        go.setName(ast.newSimpleName("run"));
+        ReturnStatement result = ast.newReturnStatement();
+        result.setExpression(go);
+        Block block = ast.newBlock();
+        block.statements().add(result);
+        run.setBody(block);
+        type.bodyDeclarations().add(run);
+        return type;
+    }
+
+    /** {@code public Name x(T v) { call = call.set("key", v); return this; }} */
+    private static MethodDeclaration setter(AST ast, String builder, TakesWriter.Setter setter) {
+        MethodDeclaration m = ast.newMethodDeclaration();
+        m.setName(ast.newSimpleName(setter.name()));
+        m.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
+        m.setReturnType2(ast.newSimpleType(ast.newSimpleName(builder)));
+        SingleVariableDeclaration value = ast.newSingleVariableDeclaration();
+        Type type = PRIMITIVES.contains(setter.type()) ? ast.newPrimitiveType(PrimitiveType.toCode(setter.type()))
+                : ast.newSimpleType(ast.newName(setter.type()));
+        value.setType(type);
+        value.setName(ast.newSimpleName("v"));
+        m.parameters().add(value);
+        MethodInvocation set = ast.newMethodInvocation();
+        set.setExpression(ast.newSimpleName("call"));
+        set.setName(ast.newSimpleName("set"));
+        StringLiteral key = ast.newStringLiteral();
+        key.setLiteralValue(setter.key());
+        set.arguments().add(key);
+        set.arguments().add(ast.newSimpleName("v"));
+        Assignment assign = ast.newAssignment();
+        assign.setLeftHandSide(ast.newSimpleName("call"));
+        assign.setRightHandSide(set);
+        ReturnStatement result = ast.newReturnStatement();
+        result.setExpression(ast.newThisExpression());
+        Block block = ast.newBlock();
+        block.statements().add(ast.newExpressionStatement(assign));
+        block.statements().add(result);
+        m.setBody(block);
+        return m;
     }
 
     private static Javadoc javadoc(AST ast, String sentence) {

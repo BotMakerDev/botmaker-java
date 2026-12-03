@@ -112,6 +112,28 @@ public final class TakesWriter {
         return SourceFormatter.format(level, AstRewriteHelper.applyRewrite(members, skeleton));
     }
 
+    /** A setter of a written {@code Takes}: its name, its type as written, and the key it sends. */
+    public record Setter(String name, String type, String key) {}
+
+    /** The setters of a {@code Takes.java}'s text, in order; none for text that is no such class. */
+    public static List<Setter> read(JavaLevel level, String source) {
+        CompilationUnit cu = SourceParser.parse(level, source);
+        List<Setter> out = new ArrayList<>();
+        if (cu.types().isEmpty() || !(cu.types().getFirst() instanceof TypeDeclaration type)) return out;
+        for (MethodDeclaration method : type.getMethods()) {
+            if (!Modifier.isPublic(method.getModifiers()) || method.parameters().size() != 1
+                    || method.getBody() == null || method.getBody().statements().size() != 1) continue;
+            if (!(method.getBody().statements().getFirst() instanceof ReturnStatement result)
+                    || !(result.getExpression() instanceof MethodInvocation call)
+                    || call.arguments().isEmpty() || !(call.arguments().getFirst() instanceof StringLiteral key)) {
+                continue;
+            }
+            SingleVariableDeclaration param = (SingleVariableDeclaration) method.parameters().getFirst();
+            out.add(new Setter(method.getName().getIdentifier(), param.getType().toString(), key.getLiteralValue()));
+        }
+        return out;
+    }
+
     /**
      * The setter each settable parameter gets, in order: its method's name; where two groups have a method of one
      * name, the group's simple name first ({@code googleAccount}, {@code gameAccount}).

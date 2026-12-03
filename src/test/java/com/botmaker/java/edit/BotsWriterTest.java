@@ -38,6 +38,25 @@ class BotsWriterTest {
     }
 
     @Test
+    void aBuilderPerBotWithTheSettersItsTakesHas() {
+        String takes = TakesWriter.source(JavaLevel.LATEST, "com.signin", List.of(
+                TakesWriter.Parameter.settable("com.signin.params.bot.Run", "times", "int"),
+                TakesWriter.Parameter.settable("com.signin.params.bot.Run", "account", "com.demo.GoogleAccount")));
+        List<TakesWriter.Setter> setters = TakesWriter.read(JavaLevel.LATEST, takes);
+        assertEquals(List.of(
+                new TakesWriter.Setter("times", "int", "com.signin.params.bot.Run#times"),
+                new TakesWriter.Setter("account", "com.demo.GoogleAccount", "com.signin.params.bot.Run#account")),
+                setters);
+        String source = BotsWriter.source(JavaLevel.LATEST, "com.demo", List.of(new BotsWriter.Pinned(
+                CalledBot.from("com.github.BotMakerDev:GoogleSignIn"), "1.0.0", setters)));
+        assertFalse(SourceParser.hasSyntaxErrors(SourceParser.parse(JavaLevel.LATEST, source)), source);
+        assertTrue(source.contains("public static GoogleSignIn googleSignIn()"), source);
+        assertTrue(source.contains("public GoogleSignIn times(int v)"), source);
+        assertTrue(source.contains("call = call.set(\"com.signin.params.bot.Run#account\", v);"), source);
+        assertTrue(source.contains("public CallResult run()"), source);
+    }
+
+    @Test
     void namesAreUpperSnake() {
         assertEquals("SWORD_X_STAFF", BotsWriter.constantName("SwordXStaff"));
         assertEquals("GOOGLE_SIGN_OUT", BotsWriter.constantName("google_sign.out"));
