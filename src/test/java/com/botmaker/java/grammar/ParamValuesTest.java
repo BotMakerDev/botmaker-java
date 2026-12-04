@@ -65,32 +65,6 @@ class ParamValuesTest {
         assertEquals(Optional.empty(), ParamValues.withReturned(LATEST, "class {", "Progress", "level", value("3")));
     }
 
-    @Test
-    void aRunsValueIsTakenAndAPersonsEditStays() {
-        String disk = GROUP.replace("return 1;", "return 7;").replace("return 10;", "return 99;");
-        String held = GROUP.replace("return 10;", "return 3;");
-        String out = ParamValues.withRunsValues(LATEST, held, GROUP, disk);
-        assertTrue(out.contains("return 7;"), out);
-        assertTrue(out.contains("return 3;"), out);
-    }
-
-    /** Another library's {@code @Param.Shown} says nothing about when a value changes (doc 36). */
-    @Test
-    void aForeignShownIsNoDuringARunMark() {
-        String foreign = GROUP.replace("import com.botmaker.bot.params.Param;", "import other.lib.Param;");
-        String disk = foreign.replace("return 1;", "return 7;");
-
-        assertEquals(foreign, ParamValues.withRunsValues(LATEST, foreign, foreign, disk), "the run's value is not taken");
-        assertTrue(ParamValues.withRunsValues(LATEST, GROUP, GROUP, GROUP.replace("return 1;", "return 7;"))
-                .contains("return 7;"), "the contract's own mark is");
-    }
-
-    @Test
-    void aDuringARunValueTheRunLeftAloneStaysAsThePersonEditedIt() {
-        String held = GROUP.replace("return 1;", "return 4;");
-        assertEquals(held, ParamValues.withRunsValues(LATEST, held, GROUP, GROUP));
-    }
-
     /** A value a run wrote carries when it did; a person's edit, written without a time, changes none. */
     @Test
     void aRunsValueCarriesItsTime() {
@@ -107,14 +81,5 @@ class ParamValuesTest {
 
         assertTrue(ParamValues.withReturned(LATEST, read, "Progress", "level", value("8")).orElseThrow().contains("10:00:00Z"),
                 "a write without a time leaves the one there");
-
-        assertTrue(ParamValues.withRunsValues(LATEST, GROUP, GROUP, read).contains("10:00:00Z"), "the run's merge carries it");
-        assertTrue(ParamValues.withRunsValues(LATEST, read, read, again).contains("11:00:00Z"),
-                "the same value read again is a change: its new time");
-    }
-
-    @Test
-    void anUnreadableDiskLeavesTheHeldCopy() {
-        assertEquals(GROUP, ParamValues.withRunsValues(LATEST, GROUP, GROUP, "class {"));
     }
 }

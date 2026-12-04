@@ -81,24 +81,6 @@ public final class ParamValues {
     }
 
     /**
-     * {@code held}, a host's copy of a group file, with the value of each during-a-run parameter the run changed
-     * taken from {@code disk}, where the run wrote it: one whose value differs from {@code before}, the file as the
-     * run started. Every other value stays as held: it is the person's. Unchanged when a source does not parse.
-     */
-    public static String withRunsValues(JavaLevel level, String held, String before, String disk) {
-        CompilationUnit unit = SourceParser.parse(level, held);
-        if (SourceParser.hasSyntaxErrors(unit)) return held;
-        String out = held;
-        for (MethodDeclaration method : ParamsFitter.parameters(unit).values()) {
-            String name = method.getName().getIdentifier();
-            if (changesDuringRun(method) && !ParamsFitter.withValue(level, before, disk, name).equals(before)) {
-                out = ParamsFitter.withValue(level, out, disk, name);
-            }
-        }
-        return out;
-    }
-
-    /**
      * The time on {@code group}'s parameter {@code method}, {@code @Param.Kept}: when a run last wrote its value.
      * Empty when it has none, or the source or the time does not read.
      */
@@ -122,10 +104,6 @@ public final class ParamValues {
             }
         }
         return Optional.empty();
-    }
-
-    private static boolean changesDuringRun(MethodDeclaration method) {
-        return changesOf(method) == Param.Changes.DURING_RUN;
     }
 
     /**
