@@ -46,7 +46,7 @@ import java.util.Set;
  * name written down, and it is written whole.
  *
  * <p><b>In the host since 2026-11-04</b>, moved from Studio so that every reader of a bot's parameters — Studio,
- * {@link ParamValues} at a run, {@link ParamsFitter} — asks one question: another library's {@code @Shown} or
+ * {@link ParamValues} at a run, {@link ParamDeclarations} — asks one question: another library's {@code @Shown} or
  * {@code @Param} is no parameter (doc 36).
  *
  * <p><b>A binding first.</b> A unit parsed against the project's classpath says which

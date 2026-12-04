@@ -7,9 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-- `ParamsFitter` no longer fits `params/` to `starting-params/` (`onDisk`, `over`, `fit`, `withValue`,
-  `withStartingValue`, `Fitted` and `ParamValues.withRunsValues` are gone): it keeps what a group is to the tree
-  (`isGroup`, `isParameter`). `renameTarget` and `renameRule` went too (2026-12-04): a renamed parameter keeps its
+- `ParamsFitter` is `ParamDeclarations` (2026-12-04): it no longer fits `params/` to `starting-params/` (`STARTING`,
+  `onDisk`, `over`, `fit`, `withValue`, `withStartingValue`, `Fitted` and `ParamValues.withRunsValues` are gone) and
+  keeps what a group is to the tree (`PARAMS`, `keptOn`, `isGroup`, `isParameter`, `parameters`). `renameTarget` and `renameRule` went too (2026-12-04): a renamed parameter keeps its
   id, so its group carries no rename rule.
 
 - `DeclaredInputs` reads what a bot's `@Param` declarations let a caller set (a key, a type, why not), and names

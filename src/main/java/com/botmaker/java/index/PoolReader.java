@@ -6,7 +6,7 @@ package com.botmaker.java.index;
 import com.botmaker.java.grammar.BotAnnotation;
 import com.botmaker.java.grammar.BotNames;
 import com.botmaker.java.grammar.JavaValue;
-import com.botmaker.java.grammar.ParamsFitter;
+import com.botmaker.java.grammar.ParamDeclarations;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.ValueTypes;
@@ -155,7 +155,7 @@ public final class PoolReader {
             }
             String group = binaryName(type);
             for (MethodDeclaration method : type.getMethods()) {
-                if (!ParamsFitter.isParameter(method)) continue;
+                if (!ParamDeclarations.isParameter(method)) continue;
                 Chain chain = new Chain(group, method.getName().getIdentifier(), source, units, grammar, names, elements);
                 out.add(chain.read(method));
             }

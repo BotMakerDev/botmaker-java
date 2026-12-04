@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What a group of {@code params/} is to the tree: its parameters. */
-class ParamsFitterTest {
+class ParamDeclarationsTest {
 
     private static final String GROUP = """
             package com.refbot.params.bot;
@@ -43,8 +43,8 @@ class ParamsFitterTest {
     void aParameterIsANoArgumentNonVoidInstanceMethodWithABody() {
         CompilationUnit unit = SourceParser.parse(LATEST, GROUP);
 
-        assertEquals(List.of("tries", "rest"), List.copyOf(ParamsFitter.parameters(unit).keySet()));
-        assertTrue(ParamsFitter.isGroup(unit));
-        assertFalse(ParamsFitter.isGroup(SourceParser.parse(LATEST, "class Plain { int a() { return 1; } }")));
+        assertEquals(List.of("tries", "rest"), List.copyOf(ParamDeclarations.parameters(unit).keySet()));
+        assertTrue(ParamDeclarations.isGroup(unit));
+        assertFalse(ParamDeclarations.isGroup(SourceParser.parse(LATEST, "class Plain { int a() { return 1; } }")));
     }
 }

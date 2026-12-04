@@ -4,7 +4,7 @@
 package com.botmaker.java.edit;
 
 import com.botmaker.java.grammar.BotAnnotation;
-import com.botmaker.java.grammar.ParamsFitter;
+import com.botmaker.java.grammar.ParamDeclarations;
 import com.botmaker.java.grammar.SourceParser;
 import com.botmaker.java.grammar.TypeNodes;
 import com.botmaker.java.parse.JavaLevel;
@@ -87,7 +87,7 @@ public final class DeclaredInputs {
                 }
                 String owner = pack + "." + group.getName().getIdentifier();
                 for (MethodDeclaration method : group.getMethods()) {
-                    if (!ParamsFitter.isParameter(method) || method.getReturnType2() == null) continue;
+                    if (!ParamDeclarations.isParameter(method) || method.getReturnType2() == null) continue;
                     out.add(input(owner, method, wholeName(unit, method.getReturnType2(), pack, known)));
                 }
             }

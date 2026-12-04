@@ -87,7 +87,7 @@ public final class ParamValues {
     public static Optional<Instant> keptAt(JavaLevel level, String source, String group, String method) {
         CompilationUnit unit = SourceParser.parse(level, source);
         if (SourceParser.hasSyntaxErrors(unit)) return Optional.empty();
-        return declared(unit, group, method).map(ParamsFitter::keptOn)
+        return declared(unit, group, method).map(ParamDeclarations::keptOn)
                 .filter(NormalAnnotation.class::isInstance).map(NormalAnnotation.class::cast)
                 .flatMap(ParamValues::timeOf);
     }
@@ -160,7 +160,7 @@ public final class ParamValues {
         kept.setTypeName(ast.newName(paramSpelling((TypeDeclaration) method.getParent()) + ".Kept"));
         kept.values().add(pair);
         ListRewrite modifiers = rewrite.getListRewrite(method, MethodDeclaration.MODIFIERS2_PROPERTY);
-        Annotation there = ParamsFitter.keptOn(method);
+        Annotation there = ParamDeclarations.keptOn(method);
         if (there != null) modifiers.replace(there, kept, null);
         else modifiers.insertFirst(kept, null);
     }

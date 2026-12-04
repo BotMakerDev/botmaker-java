@@ -15,22 +15,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * What a bot's {@code params/} groups look like to the tree (2026-11-04; the two-copy fit this class once ran went
- * with the starting copy, 2026-12-04, and a group's rename rules with parameter ids, which a method rename keeps):
- * which class is a group, and which method a parameter.
+ * What a bot's {@code params/} groups look like to the tree: which class is a group, and which method a parameter
+ * (2026-12-04; {@code ParamsFitter} until then, whose two-copy fit went with the starting copy).
  *
  * <p>A parameter group is a Java file under the bot's {@code params} package, each parameter one no-argument instance
  * method whose body is its declared value.
  */
-public final class ParamsFitter {
+public final class ParamDeclarations {
 
     /** The package segment, and the folder, the parameter files sit in. */
     public static final String PARAMS = "params";
 
-    /** The bot-root folder that held the author's starting copy; a bot still holding it is moved on open. */
-    public static final String STARTING = "starting-params";
-
-    private ParamsFitter() {}
+    private ParamDeclarations() {}
 
     /** The {@code @Param.Kept} on {@code method}, or null. */
     static Annotation keptOn(MethodDeclaration method) {
