@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- `DeclaredInputs` reads what a bot's `@Param` declarations let a caller set (a key, a type, why not), and names
+  the builder's setters; `BotsWriter` writes its builders from them. `TakesWriter` is gone: nothing is generated in
+  the called bot (spec `2026-12-04-per-run-values-design.md`).
+
 ### Removed
 
 - `BotAnnotation.PARAM_FROM_CALLER` (2026-12-03): bot-api's `@Param.FromCaller` is gone, so the entry below is void.

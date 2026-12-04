@@ -54,7 +54,7 @@ public final class BotsWriter {
     public static final String PACKAGE = "calls";
 
     /** A bot the pom links, at the version it pins. */
-    public record Pinned(CalledBot bot, String version, List<TakesWriter.Setter> takes) {
+    public record Pinned(CalledBot bot, String version, List<DeclaredInputs.Setter> takes) {
         public Pinned {
             takes = List.copyOf(takes);
         }
@@ -210,7 +210,7 @@ public final class BotsWriter {
         TypeDeclaration type = ast.newTypeDeclaration();
         type.setName(ast.newSimpleName(name));
         type.setJavadoc(javadoc(ast, CommentText.inside("A call of " + pinned.bot().coordinate()
-                + ", with what it takes: written by BotMaker from its Takes, never by hand.")));
+                + ", with what its parameters let a caller set: written by BotMaker, never by hand.")));
         type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
         type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
         type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.FINAL_KEYWORD));
@@ -231,7 +231,7 @@ public final class BotsWriter {
         hidden.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PRIVATE_KEYWORD));
         hidden.setBody(ast.newBlock());
         type.bodyDeclarations().add(hidden);
-        for (TakesWriter.Setter setter : pinned.takes()) type.bodyDeclarations().add(setter(ast, name, setter));
+        for (DeclaredInputs.Setter setter : pinned.takes()) type.bodyDeclarations().add(setter(ast, name, setter));
         MethodDeclaration run = ast.newMethodDeclaration();
         run.setName(ast.newSimpleName("run"));
         run.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
@@ -249,13 +249,13 @@ public final class BotsWriter {
     }
 
     /** {@code public Name x(T v) { call = call.set("key", v); return this; }} */
-    private static MethodDeclaration setter(AST ast, String builder, TakesWriter.Setter setter) {
+    private static MethodDeclaration setter(AST ast, String builder, DeclaredInputs.Setter setter) {
         MethodDeclaration m = ast.newMethodDeclaration();
         m.setName(ast.newSimpleName(setter.name()));
         m.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
         m.setReturnType2(ast.newSimpleType(ast.newSimpleName(builder)));
         SingleVariableDeclaration value = ast.newSingleVariableDeclaration();
-        value.setType(TakesWriter.typeOf(ast, setter.type()));
+        value.setType(DeclaredInputs.typeOf(ast, setter.type()));
         value.setName(ast.newSimpleName("v"));
         m.parameters().add(value);
         MethodInvocation set = ast.newMethodInvocation();

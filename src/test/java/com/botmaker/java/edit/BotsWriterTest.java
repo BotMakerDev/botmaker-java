@@ -39,14 +39,9 @@ class BotsWriterTest {
 
     @Test
     void aBuilderPerBotWithTheSettersItsTakesHas() {
-        String takes = TakesWriter.source(JavaLevel.LATEST, "com.signin", List.of(
-                TakesWriter.Parameter.settable("com.signin.params.bot.Run", "times", "int"),
-                TakesWriter.Parameter.settable("com.signin.params.bot.Run", "account", "com.demo.GoogleAccount")));
-        List<TakesWriter.Setter> setters = TakesWriter.read(JavaLevel.LATEST, takes);
-        assertEquals(List.of(
-                new TakesWriter.Setter("times", "int", "com.signin.params.bot.Run#times"),
-                new TakesWriter.Setter("account", "com.demo.GoogleAccount", "com.signin.params.bot.Run#account")),
-                setters);
+        List<DeclaredInputs.Setter> setters = DeclaredInputs.setters(List.of(
+                new DeclaredInputs.Input("com.signin.params.bot.Run", "times", "int", ""),
+                new DeclaredInputs.Input("com.signin.params.bot.Run", "account", "com.demo.GoogleAccount", "")));
         String source = BotsWriter.source(JavaLevel.LATEST, "com.demo", List.of(new BotsWriter.Pinned(
                 CalledBot.from("com.github.BotMakerDev:GoogleSignIn"), "1.0.0", setters)));
         assertFalse(SourceParser.hasSyntaxErrors(SourceParser.parse(JavaLevel.LATEST, source)), source);
