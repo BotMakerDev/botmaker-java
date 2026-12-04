@@ -3,10 +3,12 @@
 
 package com.botmaker.java.edit;
 
+import com.botmaker.bot.Coordinate;
 import com.botmaker.bot.calls.Call;
 import com.botmaker.bot.calls.CallResult;
 import com.botmaker.bot.calls.CalledBot;
 import com.botmaker.bot.calls.Calls;
+import com.botmaker.bot.params.ParamKey;
 import com.botmaker.java.edit.helpers.AstRewriteHelper;
 import com.botmaker.java.edit.helpers.CommentText;
 import com.botmaker.java.grammar.SourceFormatter;
@@ -17,6 +19,7 @@ import org.eclipse.jdt.core.dom.Assignment;
 import org.eclipse.jdt.core.dom.Block;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ReturnStatement;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
@@ -34,6 +37,7 @@ import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -76,10 +80,10 @@ public final class BotsWriter {
         pkg.setName(ast.newName(basePackage + "." + PACKAGE));
         rewrite.set(cu, CompilationUnit.PACKAGE_PROPERTY, pkg, null);
         if (!bots.isEmpty()) {
-            ImportDeclaration imp = ast.newImportDeclaration();
-            imp.setName(ast.newName(CalledBot.class.getName()));
-            rewrite.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY).insertLast(imp, null);
-            for (Class<?> used : List.of(Call.class, CallResult.class, Calls.class)) {
+            List<Class<?>> imports = new ArrayList<>(List.of(Coordinate.class, Call.class, CallResult.class,
+                    CalledBot.class, Calls.class));
+            if (bots.stream().anyMatch(pinned -> !pinned.takes().isEmpty())) imports.add(ParamKey.class);
+            for (Class<?> used : imports) {
                 ImportDeclaration more = ast.newImportDeclaration();
                 more.setName(ast.newName(used.getName()));
                 rewrite.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY).insertLast(more, null);
@@ -154,13 +158,9 @@ public final class BotsWriter {
         return owned;
     }
 
+    /** {@code public static final CalledBot NAME = CalledBot.of(Coordinate.of("g", "a"));} */
     private static FieldDeclaration constant(AST ast, Pinned pinned, String name) {
-        MethodInvocation from = ast.newMethodInvocation();
-        from.setExpression(ast.newSimpleName(CalledBot.class.getSimpleName()));
-        from.setName(ast.newSimpleName("from"));
-        StringLiteral coordinate = ast.newStringLiteral();
-        coordinate.setLiteralValue(pinned.bot().coordinate());
-        from.arguments().add(coordinate);
+        MethodInvocation from = call(ast, CalledBot.class, "of", coordinate(ast, pinned.bot().coordinate()));
         VariableDeclarationFragment fragment = ast.newVariableDeclarationFragment();
         fragment.setName(ast.newSimpleName(name));
         fragment.setInitializer(from);
@@ -172,6 +172,36 @@ public final class BotsWriter {
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.FINAL_KEYWORD));
         return field;
+    }
+
+    /** {@code Coordinate.of("g", "a")}. */
+    private static MethodInvocation coordinate(AST ast, Coordinate coordinate) {
+        return call(ast, Coordinate.class, "of", literal(ast, coordinate.groupId()),
+                literal(ast, coordinate.artifactId()));
+    }
+
+    /** {@code new ParamKey(Coordinate.of("g", "a"), "ID")}. */
+    private static ClassInstanceCreation key(AST ast, ParamKey key) {
+        ClassInstanceCreation made = ast.newClassInstanceCreation();
+        made.setType(ast.newSimpleType(ast.newSimpleName(ParamKey.class.getSimpleName())));
+        made.arguments().add(coordinate(ast, key.owner()));
+        made.arguments().add(literal(ast, key.id()));
+        return made;
+    }
+
+    /** {@code Owner.method(arguments…)}, {@code Owner} imported. */
+    private static MethodInvocation call(AST ast, Class<?> owner, String method, Expression... arguments) {
+        MethodInvocation call = ast.newMethodInvocation();
+        call.setExpression(ast.newSimpleName(owner.getSimpleName()));
+        call.setName(ast.newSimpleName(method));
+        for (Expression argument : arguments) call.arguments().add(argument);
+        return call;
+    }
+
+    private static StringLiteral literal(AST ast, String value) {
+        StringLiteral literal = ast.newStringLiteral();
+        literal.setLiteralValue(value);
+        return literal;
     }
 
     /** {@code GOOGLE_SIGN_IN} as {@code GoogleSignIn} ({@code upper}) or {@code googleSignIn}. */
@@ -248,7 +278,7 @@ public final class BotsWriter {
         return type;
     }
 
-    /** {@code public Name x(T v) { call = call.set("key", v); return this; }} */
+    /** {@code public Name x(T v) { call = call.set(new ParamKey(Coordinate.of("g", "a"), "ID"), v); return this; }} */
     private static MethodDeclaration setter(AST ast, String builder, DeclaredInputs.Setter setter) {
         MethodDeclaration m = ast.newMethodDeclaration();
         m.setName(ast.newSimpleName(setter.name()));
@@ -261,9 +291,7 @@ public final class BotsWriter {
         MethodInvocation set = ast.newMethodInvocation();
         set.setExpression(ast.newSimpleName("call"));
         set.setName(ast.newSimpleName("set"));
-        StringLiteral key = ast.newStringLiteral();
-        key.setLiteralValue(setter.key());
-        set.arguments().add(key);
+        set.arguments().add(key(ast, setter.key()));
         set.arguments().add(ast.newSimpleName("v"));
         Assignment assign = ast.newAssignment();
         assign.setLeftHandSide(ast.newSimpleName("call"));

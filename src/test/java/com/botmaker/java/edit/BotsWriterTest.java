@@ -3,18 +3,25 @@
 
 package com.botmaker.java.edit;
 
+import com.botmaker.bot.Coordinate;
 import com.botmaker.bot.calls.CalledBot;
+import com.botmaker.bot.params.ParamKey;
 import com.botmaker.java.grammar.SourceParser;
 import com.botmaker.java.parse.JavaLevel;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BotsWriterTest {
+
+    private static ParamKey key(String id) {
+        return new ParamKey(Coordinate.of("com.github.BotMakerDev", "GoogleSignIn"), id);
+    }
 
     @Test
     void oneConstantPerBot() {
@@ -26,7 +33,7 @@ class BotsWriterTest {
         assertTrue(source.startsWith("package com.swordxstaff.calls;"), source);
         assertTrue(source.contains("import com.botmaker.bot.calls.CalledBot;"), source);
         assertTrue(source.contains("public static final CalledBot BOTMAKER_GOOGLE_SIGN_IN"), source);
-        assertTrue(source.contains("from(\"com.github.BotMakerDev:botmaker-google-sign-in\");"), source);
+        assertTrue(source.contains(".of(Coordinate.of(\"com.github.BotMakerDev\", \"botmaker-google-sign-in\"));"), source);
         assertTrue(source.contains("    /**\n     * com.github.BotMakerDev:botmaker-google-sign-in"), source);
         assertTrue(source.contains("public static final CalledBot GOOGLE_CHOOSE_ACCOUNT"), source);
         assertTrue(source.contains("com.github.BotMakerDev:GoogleChooseAccount, pinned in the pom (1.1.0-SNAPSHOT)."),
@@ -40,14 +47,17 @@ class BotsWriterTest {
     @Test
     void aBuilderPerBotWithTheSettersItsTakesHas() {
         List<DeclaredInputs.Setter> setters = DeclaredInputs.setters(List.of(
-                new DeclaredInputs.Input("com.signin.params.bot.Run", "times", "int", ""),
-                new DeclaredInputs.Input("com.signin.params.bot.Run", "account", "com.demo.GoogleAccount", "")));
+                new DeclaredInputs.Input(Optional.of(key("TIMES")), "Run", "times", "int", ""),
+                new DeclaredInputs.Input(Optional.of(key("ACCOUNT")), "Run", "account", "com.demo.GoogleAccount", "")));
         String source = BotsWriter.source(JavaLevel.LATEST, "com.demo", List.of(new BotsWriter.Pinned(
                 CalledBot.from("com.github.BotMakerDev:GoogleSignIn"), "1.0.0", setters)));
         assertFalse(SourceParser.hasSyntaxErrors(SourceParser.parse(JavaLevel.LATEST, source)), source);
         assertTrue(source.contains("public static GoogleSignIn googleSignIn()"), source);
         assertTrue(source.contains("public GoogleSignIn times(int v)"), source);
-        assertTrue(source.contains("call = call.set(\"com.signin.params.bot.Run#account\", v);"), source);
+        assertTrue(source.contains(
+                "call = call.set(new ParamKey(Coordinate.of(\"com.github.BotMakerDev\", \"GoogleSignIn\"), \"ACCOUNT\"), v);"),
+                source);
+        assertTrue(source.contains("import com.botmaker.bot.params.ParamKey;"), source);
         assertTrue(source.contains("public CallResult run()"), source);
     }
 
