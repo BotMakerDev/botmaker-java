@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- `grammar.TypeShape` (2026-12-05, plan `2026-12-04-params-variants.md` phase 6): what a value of a type can be made
+  of as a grammar declares it (an enum's constants, a written call's factory and parts, recursively; a JDK type by its
+  name), compared by `equals`, never by version: two bots share a plugin parameter only when its type's shapes match.
+
 - `ParamsFitter` is `ParamDeclarations` (2026-12-04): it no longer fits `params/` to `starting-params/` (`STARTING`,
   `onDisk`, `over`, `fit`, `withValue`, `withStartingValue`, `Fitted` and `ParamValues.withRunsValues` are gone) and
   keeps what a group is to the tree (`PARAMS`, `keptOn`, `isGroup`, `isParameter`, `parameters`). `renameTarget` and `renameRule` went too (2026-12-04): a renamed parameter keeps its
