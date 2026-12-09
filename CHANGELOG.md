@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **`Bots.java` has one constant per link** (2026-12-09, plan `2026-12-09-called-bot-copies.md` phase 2):
+  `BotsWriter.Pinned` carries the link's name and its `CalledBot` (coordinate and version), and each constant is
+  `CalledBot.from("g:a:v")`; two versions of one bot are two constants, each with its builder (`FARM_0_2_0` →
+  `farm0_2_0()`). The writer no longer picks names: the pom's link names them.
+
 - `grammar.TypeShape` (2026-12-05, plan `2026-12-04-params-variants.md` phase 6): what a value of a type can be made
   of as a grammar declares it (an enum's constants, a written call's factory and parts, recursively; a JDK type by its
   name), compared by `equals`, never by version: two bots share a plugin parameter only when its type's shapes match.

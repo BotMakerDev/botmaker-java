@@ -38,18 +38,14 @@ import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * A bot's {@code <base>.calls.Bots}, written by the host before each compile from the pom's bot links (spec
- * {@code 2026-11-29-bot-contract-design.md} §5.3): one {@code public static final CalledBot} per linked bot, named
- * UPPER_SNAKE after its artifactId, so a call names a constant and unlinking a bot fails every call of it at compile
- * time. Built as a JDT tree; never edited by hand.
+ * {@code 2026-11-29-bot-contract-design.md} §5.3): one {@code public static final CalledBot} per linked copy, named by
+ * its link ({@code botmaker.call.<NAME>}, spec {@code 2026-12-09-called-bot-copies-design.md}), so a call names a
+ * constant and unlinking a copy fails every call of it at compile time. Built as a JDT tree; never edited by hand.
  */
 public final class BotsWriter {
 
@@ -57,14 +53,14 @@ public final class BotsWriter {
     public static final String CLASS = "Bots";
     public static final String PACKAGE = "calls";
 
-    /** A bot the pom links, at the version it pins. */
-    public record Pinned(CalledBot bot, String version, List<DeclaredInputs.Setter> takes) {
+    /** A copy of a bot the pom links, under the link's name, which is its constant's. */
+    public record Pinned(String name, CalledBot bot, List<DeclaredInputs.Setter> takes) {
         public Pinned {
             takes = List.copyOf(takes);
         }
 
-        public Pinned(CalledBot bot, String version) {
-            this(bot, version, List.of());
+        public Pinned(String name, CalledBot bot) {
+            this(name, bot, List.of());
         }
     }
 
@@ -80,9 +76,12 @@ public final class BotsWriter {
         pkg.setName(ast.newName(basePackage + "." + PACKAGE));
         rewrite.set(cu, CompilationUnit.PACKAGE_PROPERTY, pkg, null);
         if (!bots.isEmpty()) {
-            List<Class<?>> imports = new ArrayList<>(List.of(Coordinate.class, Call.class, CallResult.class,
-                    CalledBot.class, Calls.class));
-            if (bots.stream().anyMatch(pinned -> !pinned.takes().isEmpty())) imports.add(ParamKey.class);
+            List<Class<?>> imports = new ArrayList<>(List.of(Call.class, CallResult.class, CalledBot.class,
+                    Calls.class));
+            if (bots.stream().anyMatch(pinned -> !pinned.takes().isEmpty())) {
+                imports.addFirst(Coordinate.class);
+                imports.add(ParamKey.class);
+            }
             for (Class<?> used : imports) {
                 ImportDeclaration more = ast.newImportDeclaration();
                 more.setName(ast.newName(used.getName()));
@@ -108,18 +107,12 @@ public final class BotsWriter {
         ASTRewrite members = ASTRewrite.create(written.getAST());
         ListRewrite body = members.getListRewrite((TypeDeclaration) written.types().getFirst(),
                 TypeDeclaration.BODY_DECLARATIONS_PROPERTY);
-        Set<String> taken = new HashSet<>();
         int at = 0;
-        Map<Pinned, String> names = new LinkedHashMap<>();
+        for (Pinned pinned : bots) body.insertAt(constant(written.getAST(), pinned), at++, null);
         for (Pinned pinned : bots) {
-            String name = uniqueName(pinned.bot(), taken);
-            body.insertAt(constant(written.getAST(), pinned, name), at++, null);
-            names.put(pinned, name);
-        }
-        for (Pinned pinned : bots) {
-            String name = names.get(pinned);
-            body.insertLast(builderMethod(written.getAST(), camel(name, true), camel(name, false)), null);
-            body.insertLast(builder(written.getAST(), pinned, name), null);
+            body.insertLast(builderMethod(written.getAST(), camel(pinned.name(), true), camel(pinned.name(), false)),
+                    null);
+            body.insertLast(builder(written.getAST(), pinned), null);
         }
         return SourceFormatter.format(level, AstRewriteHelper.applyRewrite(members, skeleton));
     }
@@ -148,26 +141,16 @@ public final class BotsWriter {
         return name;
     }
 
-    /** The artifactId's name, or, when two linked bots share one, the second prefixed by its owner. */
-    private static String uniqueName(CalledBot bot, Set<String> taken) {
-        String name = constantName(bot.artifactId());
-        if (taken.add(name)) return name;
-        String group = bot.groupId().substring(bot.groupId().lastIndexOf('.') + 1);
-        String owned = constantName(group).toUpperCase(Locale.ROOT) + "_" + name;
-        for (int n = 2; !taken.add(owned); n++) owned = constantName(group) + "_" + name + "_" + n;
-        return owned;
-    }
-
-    /** {@code public static final CalledBot NAME = CalledBot.of(Coordinate.of("g", "a"));} */
-    private static FieldDeclaration constant(AST ast, Pinned pinned, String name) {
-        MethodInvocation from = call(ast, CalledBot.class, "of", coordinate(ast, pinned.bot().coordinate()));
+    /** {@code public static final CalledBot NAME = CalledBot.from("g:a:v");} */
+    private static FieldDeclaration constant(AST ast, Pinned pinned) {
+        MethodInvocation from = call(ast, CalledBot.class, "from", literal(ast, pinned.bot().toString()));
         VariableDeclarationFragment fragment = ast.newVariableDeclarationFragment();
-        fragment.setName(ast.newSimpleName(name));
+        fragment.setName(ast.newSimpleName(pinned.name()));
         fragment.setInitializer(from);
         FieldDeclaration field = ast.newFieldDeclaration(fragment);
         field.setType(ast.newSimpleType(ast.newSimpleName(CalledBot.class.getSimpleName())));
         field.setJavadoc(javadoc(ast, CommentText.inside(
-                pinned.bot().coordinate() + ", pinned in the pom (" + pinned.version() + ").")));
+                pinned.bot().coordinate() + ", pinned in the pom (" + pinned.bot().version() + ").")));
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
         field.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.FINAL_KEYWORD));
@@ -204,11 +187,18 @@ public final class BotsWriter {
         return literal;
     }
 
-    /** {@code GOOGLE_SIGN_IN} as {@code GoogleSignIn} ({@code upper}) or {@code googleSignIn}. */
+    /**
+     * {@code GOOGLE_SIGN_IN} as {@code GoogleSignIn} ({@code upper}) or {@code googleSignIn}; two words of digits keep
+     * their {@code _}, so {@code X_0_2_0} is {@code X0_2_0}, never {@code X020}.
+     */
     static String camel(String constant, boolean upper) {
         StringBuilder out = new StringBuilder();
         for (String word : constant.split("_")) {
             if (word.isEmpty()) continue;
+            if (!out.isEmpty() && Character.isDigit(out.charAt(out.length() - 1))
+                    && Character.isDigit(word.charAt(0))) {
+                out.append('_');
+            }
             String lower = word.toLowerCase(Locale.ROOT);
             boolean capital = upper || !out.isEmpty();
             out.append(capital ? Character.toUpperCase(lower.charAt(0)) + lower.substring(1) : lower);
@@ -235,11 +225,12 @@ public final class BotsWriter {
     }
 
     /** The builder of one linked bot: a setter per thing it takes, then {@code run()}. */
-    private static TypeDeclaration builder(AST ast, Pinned pinned, String constant) {
+    private static TypeDeclaration builder(AST ast, Pinned pinned) {
+        String constant = pinned.name();
         String name = camel(constant, true);
         TypeDeclaration type = ast.newTypeDeclaration();
         type.setName(ast.newSimpleName(name));
-        type.setJavadoc(javadoc(ast, CommentText.inside("A call of " + pinned.bot().coordinate()
+        type.setJavadoc(javadoc(ast, CommentText.inside("A call of " + pinned.bot()
                 + ", with what its parameters let a caller set: written by BotMaker, never by hand.")));
         type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.PUBLIC_KEYWORD));
         type.modifiers().add(ast.newModifier(Modifier.ModifierKeyword.STATIC_KEYWORD));
