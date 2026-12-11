@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **Chains read without declarations** (2026-12-11, plan `2026-12-11-recorded-chains.md` phase 3):
+  `grammar.chains.ChainReader` reads a woven plugin type's chain (`Do.press(x).serves(Goals.A).then(Bots.B)`) by
+  invoking the plugin's own factory and links, so the value holds its calls (`Chains.of`). An argument reads by the
+  grammar, then a nested chain, then a bot's name as the type's `$named` reference, then a lambda, method reference or
+  name of a non-sealed interface as a `StandIns` proxy of its text (`Progress::linked`). A link that cannot be read or
+  throws on a stand-in is kept as a `Call.Opaque` of its text, spliced into a fresh replay of the value, never into a
+  value a factory shares, and the rest of the chain reads; only the first call has to run. Overloads go fixed arity
+  first, then narrowest, then `int` before wider primitives. Until the writer writes chains (phase 4), a type a plugin declares is still read by its declaration first, the
+  chain reader only after it. A bot's own enum that is not a managed value is loaded by no host today: a constant of
+  it reads as a `$named` reference, or as a stand-in. The pom weaves the test fixtures of `grammar.chains.fixture` at
+  `process-test-classes`.
+
 - **`Bots.java` has one constant per link** (2026-12-09, plan `2026-12-09-called-bot-copies.md` phase 2):
   `BotsWriter.Pinned` carries the link's name and its `CalledBot` (coordinate and version), and each constant is
   `CalledBot.from("g:a:v")`; two versions of one bot are two constants, each with its builder (`FARM_0_2_0` →

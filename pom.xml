@@ -41,6 +41,14 @@
         </repository>
     </repositories>
 
+    <!-- The test weave's studio-api: Maven fetches a build plugin's dependencies from plugin repositories only. -->
+    <pluginRepositories>
+        <pluginRepository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
+        </pluginRepository>
+    </pluginRepositories>
+
     <dependencies>
         <!--
           The contract, at `provided` scope, as in botmaker-plugin-host: a contract class must be one Class object on
@@ -84,6 +92,43 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
+            </plugin>
+
+            <!--
+              Weaves the chain reader's test fixtures (package grammar.chains.fixture) the way botmaker-plugin-parent
+              weaves a plugin's classes, so ChainReadTest reads values that hold their calls. Only that package:
+              the other tests' plugin types stay read by their declarations. 3.6.4 needs Maven 3.6.3.
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.6.4</version>
+                <executions>
+                    <execution>
+                        <id>weave-chain-fixtures</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>com.botmaker.plugin.api.value.weave.Weaver</mainClass>
+                            <arguments>
+                                <argument>${project.build.testOutputDirectory}</argument>
+                                <argument>--package</argument>
+                                <argument>com.botmaker.java.grammar.chains.fixture</argument>
+                            </arguments>
+                            <includeProjectDependencies>false</includeProjectDependencies>
+                            <includePluginDependencies>true</includePluginDependencies>
+                        </configuration>
+                    </execution>
+                </executions>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.github.BotMakerDev</groupId>
+                        <artifactId>botmaker-studio-api</artifactId>
+                        <version>${botmaker.studioapi.version}</version>
+                    </dependency>
+                </dependencies>
             </plugin>
 
             <!-- Bakes ${botmaker.studioapi.version} into the published pom. flattenMode=oss strips the jitpack

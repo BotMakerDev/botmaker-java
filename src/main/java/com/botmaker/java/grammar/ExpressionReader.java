@@ -3,6 +3,8 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.bot.chains.Chains;
+import com.botmaker.java.grammar.chains.ChainReader;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
 import com.botmaker.plugin.api.value.Wither;
@@ -58,6 +60,7 @@ final class ExpressionReader {
     private final List<Class<?>> enums;
     private final List<Class<?>> declared;
     private final BotNames bot;
+    private final ChainReader chains;
 
     ExpressionReader(ValueGrammar grammar, List<Call> calls, List<Class<?>> enums, List<Class<?>> declared) {
         this(grammar, calls, enums, declared, BotNames.NONE);
@@ -70,6 +73,7 @@ final class ExpressionReader {
         this.enums = List.copyOf(enums);
         this.declared = List.copyOf(declared);
         this.bot = bot == null ? BotNames.NONE : bot;
+        this.chains = new ChainReader(this::chainArgument, this.declared);
     }
 
     /** This reader, also reading the bot's own constants and managed class literals wherever they appear. */
@@ -121,6 +125,7 @@ final class ExpressionReader {
         PluginType<?> type = grammar.declaration(cls);
         // An interface no call builds itself is read by the calls that build its kinds: a Goal as Goal.of or Goal.done.
         if (type == null && grammar.canonical(cls) == null) {
+            if (ChainReader.chainType(cls)) return value(node, cls, true).or(() -> chained(cls, node));
             return builtAsKind(cls) ? value(node, cls, true) : Optional.empty();
         }
         Optional<Object> read = value(node, cls, true);
@@ -257,7 +262,32 @@ final class ExpressionReader {
             Optional<Object> linked = linked(call, node, bare && exact);
             if (linked.isPresent()) return linked;
         }
-        return Optional.empty();
+        // A woven type read by its own methods (spec 2026-12-11-recorded-chains-design.md § 3). After the declared
+        // calls until a plugin's declarations go, since the writer still writes a declared type by its parts.
+        return expected != null && ChainReader.chainType(expected) ? chains.read(expected, node) : Optional.empty();
+    }
+
+    /**
+     * One argument of a woven method: what the grammar reads, else a chain or a bot's constant of a woven type. The
+     * chain reader stands in for what is left.
+     */
+    private Optional<Object> chainArgument(Class<?> type, SourceNode node) {
+        Optional<Object> read = JdkLiterals.handles(type) ? jdk(type, node) : value(node, type, true);
+        return read.filter(value -> boxed(type).isInstance(value)).or(() -> chained(type, node));
+    }
+
+    /**
+     * {@code node} as a woven {@code type} that nothing else read: a name the bot declares ({@code Goals.GOOGLE_LINKED},
+     * a screen's {@code linkGoogle} field) as the type's {@code $named} reference, which is written back as that name.
+     * A call chain is {@link #invoke}'s.
+     */
+    private Optional<Object> chained(Class<?> type, SourceNode node) {
+        if (!ChainReader.chainType(type)) return Optional.empty();
+        return switch (unwrap(node.node())) {
+            case Name ignored when Chains.woven(type) -> Optional.of(Chains.named(type, node.source()));
+            case FieldAccess ignored when Chains.woven(type) -> Optional.of(Chains.named(type, node.source()));
+            case null, default -> Optional.empty();
+        };
     }
 
     /**
