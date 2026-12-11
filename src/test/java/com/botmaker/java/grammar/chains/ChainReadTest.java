@@ -128,6 +128,14 @@ class ChainReadTest {
     }
 
     @Test
+    void onlyWovenMethodsRun() {
+        // Reading a bot runs no method the build did not weave: getClass() and hashCode() stay text.
+        Act act = read("Act.press(Tag.of(\"a\")).getClass().hashCode()");
+        assertEquals(List.of("press", "getClass", "hashCode"), names(act));
+        assertEquals(Optional.empty(), EMPTY.valueOf(Act.class, "Act.valueOf(\"x\")"));
+    }
+
+    @Test
     void literalIsNoStandIn() {
         Act act = read("Act.press(Tag.of(\"a\")).wait(5)");
         assertEquals(List.of(5), act.needs(), "wait(int), as Java picks: not a stand-in Condition, not a double");

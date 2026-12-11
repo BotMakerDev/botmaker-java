@@ -20,7 +20,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -57,6 +59,25 @@ public final class ChainReader {
                 // A class whose methods name a type this loader lacks is no chain the reader can run.
             }
             return false;
+        }
+    };
+
+    /** Each class's woven methods, by name and parameters: those whose body the weaver moved to {@code name$link}. */
+    private static final ClassValue<Set<String>> WOVEN = new ClassValue<>() {
+        @Override
+        protected Set<String> computeValue(Class<?> type) {
+            Set<String> woven = new HashSet<>();
+            try {
+                for (Method method : type.getDeclaredMethods()) {
+                    String name = method.getName();
+                    if (name.endsWith("$link")) {
+                        woven.add(key(name.substring(0, name.length() - "$link".length()), method.getParameterTypes()));
+                    }
+                }
+            } catch (LinkageError e) {
+                // Methods naming a type this loader lacks: none of them runs.
+            }
+            return Set.copyOf(woven);
         }
     };
 
@@ -183,10 +204,15 @@ public final class ChainReader {
         }
     }
 
-    /** Whether {@code method} is one the bot can have written as {@code call}: its name, and a fitting count. */
+    /**
+     * Whether {@code method} is one the bot can have written as {@code call}: its name, a fitting count, and a
+     * factory or link the plugin's build wove. Reading a bot runs nothing else, so its text cannot reach
+     * {@code getClass()} or any JDK method through a chain.
+     */
     private static boolean callable(Method method, MethodInvocation call) {
         if (method.isBridge() || method.isSynthetic() || method.getName().contains("$")
-                || !method.getName().equals(call.getName().getIdentifier())) {
+                || !method.getName().equals(call.getName().getIdentifier())
+                || !WOVEN.get(method.getDeclaringClass()).contains(key(method.getName(), method.getParameterTypes()))) {
             return false;
         }
         int written = call.arguments().size();
@@ -206,6 +232,10 @@ public final class ChainReader {
                         .thenComparingInt(ChainReader::primitiveRank)
                         .thenComparing(Method::toGenericString))
                 .toList();
+    }
+
+    private static String key(String name, Class<?>[] parameters) {
+        return name + Arrays.toString(parameters);
     }
 
     private static int primitiveRank(Method method) {
@@ -239,7 +269,6 @@ public final class ChainReader {
             try {
                 Optional<Object[]> args = arguments(method, call, node);
                 if (args.isEmpty()) continue;
-                if (!method.canAccess(receiver)) method.trySetAccessible();
                 Object result = method.invoke(receiver, args.get());
                 if (result != null) return Optional.of(result);
             } catch (InvocationTargetException | IllegalAccessException | RuntimeException | LinkageError e) {
