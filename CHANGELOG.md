@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **Chains written in place** (2026-12-11, plan `2026-12-11-recorded-chains.md` phase 4): `grammar.chains.ChainWriter`
+  writes a woven value as the calls it was built by, compacted first (a link called twice is written once, at its
+  first place). `ValueGrammar.rewrite(type, value, old, names)` writes it as an edit of `old`, the tree it replaces,
+  through `ASTRewrite`: the longest common prefix of calls of the same name stays, a call in it whose arguments changed
+  has only them replaced, the rest is rebuilt after the last kept call, so a comment between calls and the author's
+  line breaks stay; with no old tree the whole chain is written. A `$named` reference is written as its name, a stand-in
+  and an opaque call as their text. A woven value with no calls is not written (unless a declaration still writes it,
+  until the declarations go), never guessed as its constructor; `ChainWriter.chainless` gives the sentence ("Act has no
+  calls: build it by Act.press(…) and its links."). A chained value is written before any declared component, and
+  the reader now reads a woven type by its chain before its declared calls (the phase 3 order flipped). An expression
+  parsed alone (a value's stored text) is rewritten over a copy in a unit of its own: `ASTRewrite` needs a unit at the
+  root and parents spanning what it edits, which JDT's lone expression lacks.
+
 - **Chains read without declarations** (2026-12-11, plan `2026-12-11-recorded-chains.md` phase 3):
   `grammar.chains.ChainReader` reads a woven plugin type's chain (`Do.press(x).serves(Goals.A).then(Bots.B)`) by
   invoking the plugin's own factory and links, so the value holds its calls (`Chains.of`). An argument reads by the

@@ -15,8 +15,8 @@ no state, no files and no UI: a caller passes text or trees and gets text or tre
   plugin's values off JDT and write JDT trees; `ParamValues` and `ParamDeclarations`, a parameter's method and what
   in `params/` is a group or a parameter; `BotAnnotation`, a BotMaker annotation known by what its imports resolve to;
   `TypeNodes`, every question about a written type, so nothing compares what a node prints; `grammar.chains`, a woven
-  plugin type's chain read by invoking its own methods (`ChainReader`, `StandIns`, spec
-  `2026-12-11-recorded-chains-design.md`). `grammar` imports no other package of this module but `parse`.
+  plugin type's chain read by invoking its own methods (`ChainReader`, `StandIns`) and written as an edit of the old
+  tree (`ChainWriter`), spec `2026-12-11-recorded-chains-design.md`. `grammar` imports no other package of this module but `parse`.
 - `parse`: `SourceSet`, the read-only view of a project's sources that a caller hands in: its files, their text and
   trees, its classpath and source root. This module holds no project; it reads one through this. What a bound
   library claims (`ownerOf`, `freshValue`) comes through it too, never from a plugin registry. `BotParser` parses one

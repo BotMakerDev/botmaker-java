@@ -3,6 +3,7 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.java.grammar.chains.ChainWriter;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
 import com.botmaker.plugin.api.value.Wither;
@@ -496,6 +497,22 @@ public final class ValueGrammar {
         if (type instanceof ValueTypes.Unknown) return writer.any(value, spelled).map(spelled::value);
         if (type == null) return Optional.empty();
         return writer.type(type, value, spelled).map(spelled::value);
+    }
+
+    /**
+     * {@link #write(Type, Object, BotNames)} as an edit of {@code old}, the tree the value replaces (2026-12-11): a
+     * woven value's chain diffed against {@code old}'s calls, so the author's comments and line breaks stay
+     * ({@link ChainWriter}). Any other value, or an old tree that is not the chain's
+     * own text, is written whole.
+     */
+    public Optional<JavaValue> rewrite(Type type, Object value, SourceNode old, BotNames names) {
+        if (old != null && ChainWriter.chained(value)) {
+            ValueWriter.Names spelled = new ValueWriter.Names(false, names);
+            Optional<JavaValue> edited = ChainWriter.rewrite(value, old, writer.spelling(spelled))
+                    .flatMap(SourceNode::parse).map(spelled::kept);
+            if (edited.isPresent()) return edited;
+        }
+        return write(type, value, names);
     }
 
     /**

@@ -239,6 +239,13 @@ final class ExpressionReader {
                 return containerValue(container, arguments(invocation), node);
             }
         }
+        // A woven type is read by its own methods (spec 2026-12-11-recorded-chains-design.md § 3), before any
+        // declared call: the value holds its calls, and the writer edits the bot's chain by them. A chain the reader
+        // declines is still read by the type's declaration until the declarations go.
+        if (expected != null && ChainReader.chainType(expected)) {
+            Optional<Object> chain = chains.read(expected, node);
+            if (chain.isPresent()) return chain;
+        }
         for (Call call : calls) {
             if (call.factory().kind() != Factory.Kind.STATIC || !assignable(expected, call)) continue;
             boolean exact = expected != null && boxed(expected).equals(ValueGrammar.classOf(call.component()));
@@ -262,9 +269,7 @@ final class ExpressionReader {
             Optional<Object> linked = linked(call, node, bare && exact);
             if (linked.isPresent()) return linked;
         }
-        // A woven type read by its own methods (spec 2026-12-11-recorded-chains-design.md § 3). After the declared
-        // calls until a plugin's declarations go, since the writer still writes a declared type by its parts.
-        return expected != null && ChainReader.chainType(expected) ? chains.read(expected, node) : Optional.empty();
+        return Optional.empty();
     }
 
     /**

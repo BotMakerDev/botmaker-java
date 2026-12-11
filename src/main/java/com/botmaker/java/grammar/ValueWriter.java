@@ -3,6 +3,8 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.java.grammar.chains.ChainReader;
+import com.botmaker.java.grammar.chains.ChainWriter;
 import com.botmaker.java.parse.JavaLevel;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
@@ -99,6 +101,11 @@ final class ValueWriter {
         JavaValue value(Expression node) {
             return JavaValue.built(node, imports);
         }
+
+        /** {@code written}, an edit of a bot's own text, as it reads, with the imports this write collected. */
+        JavaValue kept(SourceNode written) {
+            return new JavaValue(written.node(), List.copyOf(imports), written.source());
+        }
     }
 
     // ---- a value of a known type -------------------------------------------------------------------------
@@ -133,6 +140,8 @@ final class ValueWriter {
         if (type == null) return any(value, names);
         if (type == Supplier.class && value instanceof Supplier<?> lazy) return lazily(lazy, names);
         if (JdkLiterals.handles(type)) return JdkLiterals.node(names.ast, type, value);
+        Optional<Expression> chain = chain(value, names);
+        if (chain.isPresent()) return chain;
         if (grammar.canonical(type) != null) {
             ComponentType<?> component = grammar.writerOf(type, value);
             return component == null ? Optional.empty() : call(component, value, names);
@@ -212,6 +221,8 @@ final class ValueWriter {
         Optional<Expression> literal = JdkLiterals.nodeAny(names.ast, value);
         if (literal.isPresent()) return literal;
         if (value instanceof Enum<?> constant) return constant(constant.getDeclaringClass(), value, names);
+        Optional<Expression> chain = chain(value, names);
+        if (chain.isPresent()) return chain;
         for (ValueContainer<?> container : ValueContainer.ALL) {
             if (!container.type().isInstance(value)) continue;
             ContainerCall call = containerCall(container.factory(), names);
@@ -231,7 +242,37 @@ final class ValueWriter {
             ComponentType<?> chosen = grammar.writerOf(type, value);
             return chosen == null ? Optional.empty() : call(chosen, value, names);
         }
+        if (ChainReader.chainType(value.getClass())) return Optional.empty();
         return value instanceof Record ? record(value, names) : Optional.empty();
+    }
+
+    /**
+     * A woven value as the calls it was built by (2026-12-11, {@link ChainWriter}): before any declaration, which a
+     * chain replaces. Empty for a value with no calls, which a declaration may still write until the declarations
+     * go (recorded chains, phase 8); a woven value neither writes is refused, never guessed as its constructor.
+     */
+    private Optional<Expression> chain(Object value, Names names) {
+        return ChainWriter.chained(value) ? ChainWriter.write(value, spelling(names)) : Optional.empty();
+    }
+
+    /** {@code names} as {@link ChainWriter} spells a chain's classes and arguments. */
+    ChainWriter.Spelling spelling(Names names) {
+        return new ChainWriter.Spelling() {
+            @Override
+            public AST ast() {
+                return names.ast;
+            }
+
+            @Override
+            public Name name(Class<?> type) {
+                return names.of(type);
+            }
+
+            @Override
+            public Optional<Expression> argument(Type type, Object value) {
+                return ValueWriter.this.type(type, value, names);
+            }
+        };
     }
 
     /**

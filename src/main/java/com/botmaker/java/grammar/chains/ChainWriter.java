@@ -1,0 +1,370 @@
+// SPDX-FileCopyrightText: 2026 LiQiyeDev
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package com.botmaker.java.grammar.chains;
+
+import com.botmaker.bot.chains.Call;
+import com.botmaker.bot.chains.Chains;
+import com.botmaker.java.grammar.SourceFormatter;
+import com.botmaker.java.grammar.SourceNode;
+import com.botmaker.java.grammar.SourceParser;
+import com.botmaker.java.parse.JavaLevel;
+import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.ASTMatcher;
+import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.MethodInvocation;
+import org.eclipse.jdt.core.dom.Name;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.QualifiedName;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.FieldDeclaration;
+import org.eclipse.jdt.core.dom.TypeDeclaration;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
+import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
+import org.eclipse.jface.text.BadLocationException;
+import org.eclipse.jface.text.Document;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * A woven plugin value written as the calls it was built by (spec {@code 2026-12-11-recorded-chains-design.md} § 4).
+ *
+ * <p>The chain is {@linkplain Chains#compact compacted} first, so a link called twice is written once, at its first
+ * place. With no old tree the whole chain is written. Over an old tree it is an edit, through {@code ASTRewrite} on the
+ * text the old tree was read from: the longest common prefix of calls of the same name stays, a call in it whose
+ * arguments changed has only its arguments replaced, and the rest is rebuilt after the last kept call. So a comment
+ * between two calls and the author's line breaks stay. A {@code $named} reference is written as the name it holds, a
+ * stand-in and an opaque call as the text they were read from.
+ *
+ * <p>A value with no recorded calls is never written: the host would have to guess its factory (an anti-goal).
+ */
+public final class ChainWriter {
+
+    private ChainWriter() {}
+
+    /** How one write spells what a chain holds: the tree it builds into, a class's name, an argument by its type. */
+    public interface Spelling {
+
+        AST ast();
+
+        Name name(Class<?> type);
+
+        /** {@code value} as an argument of a parameter of {@code type}, in {@link #ast()}; empty when it cannot be. */
+        Optional<Expression> argument(Type type, Object value);
+    }
+
+    /** Whether {@code value} holds the calls it was built by. */
+    public static boolean chained(Object value) {
+        return value != null && Chains.of(value).isPresent();
+    }
+
+    /**
+     * The sentence a write of a woven value with no calls answers, or empty when {@code value} has calls or is of a
+     * type no build wove: "Act has no calls: build it by Act.press(…) and its links."
+     */
+    public static Optional<String> chainless(Object value) {
+        if (value == null || chained(value) || !ChainReader.chainType(value.getClass())) return Optional.empty();
+        Class<?> type = value.getClass();
+        String shown = type.getSimpleName();
+        String factory = Arrays.stream(type.getMethods())
+                .filter(m -> Modifier.isStatic(m.getModifiers()) && type.isAssignableFrom(m.getReturnType()))
+                .filter(m -> !m.isSynthetic() && !m.getName().contains("$"))
+                .sorted(Comparator.comparing((Method m) -> m.getParameterCount() == 0).thenComparing(Method::getName))
+                .map(m -> shown + "." + m.getName() + (m.getParameterCount() == 0 ? "()" : "(…)"))
+                .findFirst().orElse("its factories");
+        return Optional.of(shown + " has no calls: build it by " + factory + " and its links.");
+    }
+
+    /** {@code value}'s chain written whole in {@code spelling}'s tree; empty with no chain or a part unwritable. */
+    public static Optional<Expression> write(Object value, Spelling spelling) {
+        return pieces(value, spelling, true).map(pieces -> whole(pieces, pieces.size(), null, spelling.ast(), spelling));
+    }
+
+    /**
+     * {@code value}'s chain written as an edit of {@code old}, answering the edited expression's text: {@code old}'s
+     * own slice, unchanged where the chain kept it. Empty with no chain, a part unwritable, or an old tree that does
+     * not carry the text it was read from.
+     */
+    public static Optional<String> rewrite(Object value, SourceNode old, Spelling spelling) {
+        if (old == null || old.node() == null || old.text() == null) return Optional.empty();
+        Optional<List<Piece>> written = pieces(value, spelling, true);
+        if (written.isEmpty()) return Optional.empty();
+        List<Piece> now = written.get();
+        Expression top = parented(old.node());
+        List<Expression> was = olds(top, now.getFirst() instanceof Head);
+        // The calls as made, before compacting: a value read and written back unchanged keeps a call the author
+        // repeated or one equality does not see.
+        Optional<List<Piece>> made = pieces(value, spelling, false);
+        if (made.isPresent() && unchanged(was, made.get())) return Optional.of(old.source());
+
+        int kept = 0;
+        while (kept < was.size() && kept < now.size() && sameSlot(was.get(kept), now.get(kept))) kept++;
+        boolean rebuilt = kept < was.size() || kept < now.size();
+        if (!rebuilt && unchanged(was, now)) return Optional.of(old.source());
+
+        AST ast = top.getAST();
+        ASTRewrite rewrite = ASTRewrite.create(ast);
+        // A changed reference the rebuild starts from is written anew as its base, never replaced and moved at once.
+        boolean headBase = rebuilt && kept > 0 && now.get(kept - 1) instanceof Head && !same(was.get(kept - 1), now.get(kept - 1));
+        for (int i = 0; i < kept; i++) {
+            if (same(was.get(i), now.get(i)) || headBase && i == kept - 1) continue;
+            switch (now.get(i)) {
+                case Head head -> rewrite.replace(was.get(i), JavaLevel.copy(ast, head.node()), null);
+                case Link link -> {
+                    MethodInvocation call = (MethodInvocation) was.get(i);
+                    ListRewrite arguments = rewrite.getListRewrite(call, MethodInvocation.ARGUMENTS_PROPERTY);
+                    for (Object argument : call.arguments()) arguments.remove((ASTNode) argument, null);
+                    for (Expression argument : link.arguments()) arguments.insertLast(JavaLevel.copy(ast, argument), null);
+                }
+            }
+        }
+        if (rebuilt) {
+            // The whole old chain kept and calls added after it: a copy of it, since a node moved into its own
+            // replacement is printed anew, losing its comments and line breaks.
+            Expression keep = kept == 0 ? null : was.get(kept - 1);
+            Expression base = keep == null ? null
+                    : headBase ? JavaLevel.copy(ast, ((Head) now.get(kept - 1)).node())
+                    : (Expression) (keep == top ? rewrite.createCopyTarget(keep) : rewrite.createMoveTarget(keep));
+            rewrite.replace(top, whole(now, now.size() - kept, base, ast, spelling), null);
+        }
+
+        String text = old.text();
+        Document document = new Document(text);
+        try {
+            rewrite.rewriteAST(document, SourceFormatter.rewriteOptions(JavaLevel.of(top))).apply(document);
+            int length = top.getLength() + document.getLength() - text.length();
+            return Optional.of(document.get(top.getStartPosition(), length));
+        } catch (BadLocationException | RuntimeException unwritten) {
+            return Optional.empty();
+        }
+    }
+
+    // ---- the chain as pieces of Java ---------------------------------------------------------------------
+
+    /** One call as it is written: a {@code $named} reference's name, or a link's name and its arguments. */
+    private sealed interface Piece permits Head, Link {}
+
+    private record Head(Expression node) implements Piece {}
+
+    /** {@code owner} is the class a static factory is written on; {@code null} for a link. */
+    private record Link(String name, List<Expression> arguments, Class<?> owner) implements Piece {}
+
+    private static Optional<List<Piece>> pieces(Object value, Spelling spelling, boolean compacted) {
+        Optional<List<Call>> calls = value == null ? Optional.empty() : Chains.of(value);
+        if (calls.isEmpty() || calls.get().isEmpty()) return Optional.empty();
+        List<Call> compact = calls.get();
+        if (compacted) {
+            try {
+                compact = Chains.compact(compact);
+            } catch (RuntimeException uncompacted) {
+                compact = calls.get();
+            }
+        }
+        List<Piece> out = new ArrayList<>();
+        for (int i = 0; i < compact.size(); i++) {
+            Optional<Piece> piece = piece(compact.get(i), i, spelling);
+            if (piece.isEmpty()) return Optional.empty();
+            out.add(piece.get());
+        }
+        return Optional.of(out);
+    }
+
+    private static Optional<Piece> piece(Call call, int index, Spelling spelling) {
+        AST ast = spelling.ast();
+        return switch (call) {
+            case Call.Opaque opaque -> SourceParser.expression(ast, opaque.source()) instanceof MethodInvocation read
+                    && read.getExpression() == null
+                    ? Optional.of(new Link(read.getName().getIdentifier(), copies(ast, read.arguments()), null))
+                    : Optional.empty();
+            case Call.Invoked invoked when invoked.method().getName().equals("$named") ->
+                    index == 0 && invoked.args().size() == 1 && invoked.args().getFirst() instanceof String name
+                            ? Optional.ofNullable(SourceParser.expression(ast, name)).map(Head::new)
+                            : Optional.empty();
+            case Call.Invoked invoked -> arguments(invoked, spelling).map(arguments -> new Link(
+                    invoked.method().getName(), arguments,
+                    Modifier.isStatic(invoked.method().getModifiers()) ? invoked.method().getDeclaringClass() : null));
+        };
+    }
+
+    private static List<Expression> copies(AST ast, List<?> nodes) {
+        List<Expression> out = new ArrayList<>();
+        for (Object node : nodes) out.add(JavaLevel.copy(ast, (Expression) node));
+        return out;
+    }
+
+    /** A call's arguments, each by its parameter's type; a varargs array as one argument per element. */
+    private static Optional<List<Expression>> arguments(Call.Invoked call, Spelling spelling) {
+        Method method = call.method();
+        Type[] types = method.getGenericParameterTypes();
+        Class<?>[] raw = method.getParameterTypes();
+        if (types.length != call.args().size()) return Optional.empty();
+        List<Expression> out = new ArrayList<>();
+        for (int i = 0; i < types.length; i++) {
+            Object argument = call.args().get(i);
+            if (method.isVarArgs() && i == types.length - 1 && argument != null && argument.getClass().isArray()) {
+                Type each = types[i] instanceof GenericArrayType array ? array.getGenericComponentType()
+                        : raw[i].getComponentType();
+                for (int j = 0; j < Array.getLength(argument); j++) {
+                    Optional<Expression> written = argument(each, Array.get(argument, j), spelling);
+                    if (written.isEmpty()) return Optional.empty();
+                    out.add(written.get());
+                }
+                continue;
+            }
+            Optional<Expression> written = argument(types[i], argument, spelling);
+            if (written.isEmpty()) return Optional.empty();
+            out.add(written.get());
+        }
+        return Optional.of(out);
+    }
+
+    private static Optional<Expression> argument(Type type, Object value, Spelling spelling) {
+        if (value == null) return Optional.of(spelling.ast().newNullLiteral());
+        Optional<String> source = StandIns.source(value);
+        if (source.isPresent()) return Optional.ofNullable(SourceParser.expression(spelling.ast(), source.get()));
+        return spelling.argument(type, value);
+    }
+
+    /**
+     * The last {@code count} pieces built in {@code ast} on {@code base}, or on a static factory's class when
+     * {@code base} is {@code null}.
+     */
+    private static Expression whole(List<Piece> pieces, int count, Expression base, AST ast, Spelling spelling) {
+        Expression at = base;
+        for (Piece piece : pieces.subList(pieces.size() - count, pieces.size())) {
+            switch (piece) {
+                case Head head -> at = JavaLevel.copy(ast, head.node());
+                case Link link -> {
+                    MethodInvocation call = ast.newMethodInvocation();
+                    if (at != null) {
+                        call.setExpression(at);
+                    } else if (link.owner() != null) {
+                        call.setExpression(JavaLevel.copy(ast, spelling.name(link.owner())));
+                    }
+                    call.setName(ast.newSimpleName(link.name()));
+                    @SuppressWarnings("unchecked")
+                    List<Expression> arguments = call.arguments();
+                    for (Expression argument : link.arguments()) arguments.add(JavaLevel.copy(ast, argument));
+                    at = call;
+                }
+            }
+        }
+        return at;
+    }
+
+    // ---- the old tree --------------------------------------------------------------------------------------
+
+    /**
+     * {@code node}, or — when it was parsed alone ({@link SourceNode#parse}, a value's stored text) — a copy of it,
+     * offsets kept, as a field's initialiser in a unit of its own whose holders span the same text. {@code ASTRewrite}
+     * needs a unit at the root and parents that span what it edits; JDT hangs an expression parsed alone under a
+     * statement of no range, so replacing it there fails. The copy leaves the parsed tree, which {@code parse} shares,
+     * untouched.
+     */
+    private static Expression parented(Expression node) {
+        ASTNode parent = node.getParent();
+        if (parent != null && parent.getStartPosition() >= 0 && parent.getStartPosition() <= node.getStartPosition()
+                && parent.getStartPosition() + parent.getLength() >= node.getStartPosition() + node.getLength()) {
+            return node;
+        }
+        AST ast = JavaLevel.of(node).newAst();
+        Expression copy = JavaLevel.copy(ast, node);
+        // ASTRewrite rewrites only a tree rooted at a unit: the copy as a field's initialiser, each holder over its text.
+        VariableDeclarationFragment fragment = ast.newVariableDeclarationFragment();
+        fragment.setName(ast.newSimpleName("held"));
+        fragment.setInitializer(copy);
+        FieldDeclaration field = ast.newFieldDeclaration(fragment);
+        TypeDeclaration type = ast.newTypeDeclaration();
+        type.setName(ast.newSimpleName("Held"));
+        @SuppressWarnings("unchecked")
+        List<Object> members = type.bodyDeclarations();
+        members.add(field);
+        CompilationUnit unit = ast.newCompilationUnit();
+        @SuppressWarnings("unchecked")
+        List<Object> types = unit.types();
+        types.add(type);
+        for (ASTNode holder : List.<ASTNode>of(fragment, field, type, unit)) {
+            holder.setSourceRange(copy.getStartPosition(), copy.getLength());
+        }
+        // A copy is a new node to ASTRewrite, which would print it all anew: marked as read from the text, as it was.
+        unit.accept(new ASTVisitor(true) {
+            @Override
+            public void preVisit(ASTNode child) {
+                child.setFlags(child.getFlags() | ASTNode.ORIGINAL);
+            }
+        });
+        return copy;
+    }
+
+    /**
+     * The old tree's calls, innermost first, lined up with the pieces: the receiver of the innermost call first when
+     * the chain starts at a {@code $named} reference ({@code Marks.A.then(…)}), and the whole tree when it is no call.
+     */
+    private static List<Expression> olds(Expression top, boolean headed) {
+        List<Expression> calls = new ArrayList<>();
+        Expression at = top;
+        while (at instanceof MethodInvocation call) {
+            calls.addFirst(call);
+            at = call.getExpression();
+        }
+        if (headed && at != null) calls.addFirst(at);
+        return calls;
+    }
+
+    /** Whether {@code old} stands where {@code now} is written: a reference for a reference, a call of its name. */
+    private static boolean sameSlot(Expression old, Piece now) {
+        return switch (now) {
+            case Head head -> !(old instanceof MethodInvocation);
+            case Link link -> old instanceof MethodInvocation call
+                    && call.getName().getIdentifier().equals(link.name()) && sameOwner(call, link);
+        };
+    }
+
+    /** Whether {@code old} has every call of {@code now}, in order, each as it would be written. */
+    private static boolean unchanged(List<Expression> was, List<Piece> now) {
+        if (was.size() != now.size()) return false;
+        for (int i = 0; i < was.size(); i++) {
+            if (!sameSlot(was.get(i), now.get(i)) || !same(was.get(i), now.get(i))) return false;
+        }
+        return true;
+    }
+
+    /** A static factory's call written on its class, or statically imported; a link has no owner to check. */
+    private static boolean sameOwner(MethodInvocation call, Link link) {
+        if (link.owner() == null) return true;
+        return switch (call.getExpression()) {
+            case null -> true;
+            case SimpleName name -> name.getIdentifier().equals(link.owner().getSimpleName());
+            case QualifiedName name -> name.getName().getIdentifier().equals(link.owner().getSimpleName());
+            default -> false;
+        };
+    }
+
+    /** Whether {@code old} is written as {@code now} would be: the same reference, or the same arguments. */
+    private static boolean same(Expression old, Piece now) {
+        ASTMatcher matcher = new ASTMatcher();
+        return switch (now) {
+            case Head head -> old.subtreeMatch(matcher, head.node());
+            case Link link -> {
+                List<?> written = ((MethodInvocation) old).arguments();
+                if (written.size() != link.arguments().size()) yield false;
+                for (int i = 0; i < written.size(); i++) {
+                    if (!((ASTNode) written.get(i)).subtreeMatch(matcher, link.arguments().get(i))) yield false;
+                }
+                yield true;
+            }
+        };
+    }
+}
