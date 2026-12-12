@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **Chains read and written for every SDK shape** (2026-12-12, plan `2026-12-11-recorded-chains.md` phase 5):
+  `StandIns` stand in for every lambda and method reference a chain holds, so a plugin keeps no holder of its own
+  (the SDK's `NamedCondition`, `NamedParameter`, `NamedComponent`, `NamedMethod` went); two stand-ins of one text are
+  equal whatever interface each answers. A lambda of no parameter, such as `() -> Screens.ARENA.fight`, answers its
+  body, read lazily as the method's return type, so a plan's `Supplier<Do>` runs. A sealed type is read and written
+  through its kinds (`Input` as `Button.of(…)`), and a parameter typed by a type variable, a wildcard or `Enum<?>` is
+  written by its value's own class. An edit replaces only the arguments that changed: a chained argument rewritten
+  equal to its old text keeps its comments and spelling.
+
 - **Chains written in place** (2026-12-11, plan `2026-12-11-recorded-chains.md` phase 4): `grammar.chains.ChainWriter`
   writes a woven value as the calls it was built by, compacted first (a link called twice is written once, at its
   first place). `ValueGrammar.rewrite(type, value, old, names)` writes it as an edit of `old`, the tree it replaces,

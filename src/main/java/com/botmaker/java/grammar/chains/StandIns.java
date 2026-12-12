@@ -5,8 +5,10 @@ package com.botmaker.java.grammar.chains;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * An argument the reader cannot build, held by its text: a lambda or method reference ({@code Progress::linked}) the
@@ -25,8 +27,17 @@ public final class StandIns {
 
     /** A stand-in of {@code type}, a non-sealed interface, for the argument written {@code source}. */
     public static Object of(Class<?> type, String source) {
+        return answering(type, source, null);
+    }
+
+    /**
+     * A stand-in of {@code type} for {@code source}, a lambda of no parameter ({@code () -> Screens.ARENA.fight}),
+     * whose abstract method answers {@code answer}'s value: its body as the reader read it, asked when first called.
+     * It still equals any stand-in of the same text. {@code null} answers nothing, as {@link #of}.
+     */
+    public static Object answering(Class<?> type, String source, Supplier<Object> answer) {
         if (!can(type)) throw new IllegalArgumentException(type.getName() + " cannot be stood in for");
-        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new Held(type, source));
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new Held(type, source, answer));
     }
 
     /** The text {@code value} stands in for, when it is a stand-in. */
@@ -39,18 +50,25 @@ public final class StandIns {
                 && Proxy.getInvocationHandler(value) instanceof Held held ? Optional.of(held) : Optional.empty();
     }
 
-    /** What a stand-in answers: its text for {@code toString}, equality by text, and a refusal for the rest. */
-    private record Held(Class<?> type, String source) implements InvocationHandler {
+    /**
+     * What a stand-in answers: its text for {@code toString}, equality by text whatever interface it stands in for
+     * (one method reference read for a {@code BooleanSupplier} and built for a {@code Condition} is the same code),
+     * its answer for its abstract method of no parameter when it has one, and a refusal for the rest.
+     */
+    private record Held(Class<?> type, String source, Supplier<Object> answer) implements InvocationHandler {
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName() + "/" + method.getParameterCount();
             return switch (name) {
                 case "toString/0" -> source;
                 case "hashCode/0" -> source.hashCode();
-                case "equals/1" ->
-                        held(args[0]).filter(other -> other.type == type && other.source.equals(source)).isPresent();
-                default -> throw new UnsupportedOperationException(
-                        "`" + source + "` is held as its text and cannot run here");
+                case "equals/1" -> held(args[0]).filter(other -> other.source.equals(source)).isPresent();
+                default -> {
+                    if (answer != null && method.getParameterCount() == 0 && Modifier.isAbstract(method.getModifiers())) {
+                        yield answer.get();
+                    }
+                    throw new UnsupportedOperationException("`" + source + "` is held as its text and cannot run here");
+                }
             };
         }
     }

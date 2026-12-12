@@ -16,9 +16,14 @@ import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -27,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Reads a plugin's chain off the bot's Java with no declaration (spec {@code 2026-12-11-recorded-chains-design.md}
@@ -54,6 +60,12 @@ public final class ChainReader {
                 for (Method method : type.getDeclaredMethods()) {
                     String name = method.getName();
                     if (name.endsWith("$link") || name.equals("$named") || name.equals("$calls")) return true;
+                }
+                // A sealed type whose kinds are woven (Input: Button, Scrolling, …) reads as one of them.
+                if (type.isSealed()) {
+                    for (Class<?> kind : type.getPermittedSubclasses()) {
+                        if (kind != type && get(kind)) return true;
+                    }
                 }
             } catch (LinkageError e) {
                 // A class whose methods name a type this loader lacks is no chain the reader can run.
@@ -94,7 +106,10 @@ public final class ChainReader {
         this.owners = List.copyOf(owners);
     }
 
-    /** Whether the plugin's build wove {@code type}: a link, a factory or a {@code $named} reference of it. */
+    /**
+     * Whether the plugin's build wove {@code type}: a link, a factory or a {@code $named} reference of it, or a sealed
+     * type one of whose kinds it wove.
+     */
     public static boolean chainType(Class<?> type) {
         return type != null && !type.isPrimitive() && !type.isArray() && CHAIN_TYPES.get(type);
     }
@@ -164,6 +179,8 @@ public final class ChainReader {
     private List<Class<?>> factoryOwners(Class<?> expected, MethodInvocation call) {
         Set<Class<?>> candidates = new LinkedHashSet<>();
         for (Class<?> at = expected; at != null; at = at.getEnclosingClass()) candidates.add(at);
+        // A sealed type's kinds make it: Button.of(…) read as an Input.
+        if (expected != null && expected.isSealed()) candidates.addAll(List.of(expected.getPermittedSubclasses()));
         Expression qualifier = unwrap(call.getExpression());
         if (qualifier == null) return List.copyOf(candidates);
         if (!(qualifier instanceof Name name)) return List.of();
@@ -281,19 +298,23 @@ public final class ChainReader {
 
     private Optional<Object[]> arguments(Method method, MethodInvocation call, SourceNode node) {
         Class<?>[] types = method.getParameterTypes();
+        Type[] generic = method.getGenericParameterTypes();
         List<?> written = call.arguments();
         Object[] args = new Object[types.length];
         int fixed = method.isVarArgs() ? types.length - 1 : types.length;
         for (int i = 0; i < fixed; i++) {
-            Optional<Object> arg = argument(types[i], node.child((Expression) written.get(i)));
+            Type declared = generic.length == types.length ? generic[i] : types[i];
+            Optional<Object> arg = argument(types[i], declared, node.child((Expression) written.get(i)));
             if (arg.isEmpty()) return Optional.empty();
             args[i] = arg.get();
         }
         if (method.isVarArgs()) {
             Class<?> element = types[fixed].getComponentType();
+            Type each = generic.length == types.length && generic[fixed] instanceof GenericArrayType array
+                    ? array.getGenericComponentType() : element;
             Object spread = Array.newInstance(element, written.size() - fixed);
             for (int i = fixed; i < written.size(); i++) {
-                Optional<Object> arg = argument(element, node.child((Expression) written.get(i)));
+                Optional<Object> arg = argument(element, each, node.child((Expression) written.get(i)));
                 if (arg.isEmpty()) return Optional.empty();
                 Array.set(spread, i - fixed, arg.get());
             }
@@ -302,17 +323,73 @@ public final class ChainReader {
         return Optional.of(args);
     }
 
-    /** One argument: by the grammar, else a stand-in of its text when the parameter is a non-sealed interface. */
-    private Optional<Object> argument(Class<?> type, SourceNode node) {
+    /**
+     * One argument: by the grammar, else a stand-in of its text when the parameter is a non-sealed interface;
+     * {@code declared} is the parameter's generic type.
+     */
+    private Optional<Object> argument(Class<?> type, Type declared, SourceNode node) {
         Optional<Object> read = arguments.read(type, node);
         if (read.isPresent() || !StandIns.can(type)) return read;
         // Only code the bot wrote for the interface: a literal 5 standing in for a Condition would win wait(Condition)
         // over wait(int).
         return switch (unwrap(node.node())) {
-            case LambdaExpression ignored -> Optional.of(StandIns.of(type, node.source()));
+            case LambdaExpression lambda -> Optional.of(StandIns.answering(type, node.source(),
+                    answer(type, declared, lambda, node)));
             case MethodReference ignored -> Optional.of(StandIns.of(type, node.source()));
             case Name ignored -> Optional.of(StandIns.of(type, node.source()));
             case null, default -> Optional.empty();
+        };
+    }
+
+    /**
+     * What a lambda of no parameter with an expression for its body ({@code () -> Screens.ARENA.fight}) answers: its
+     * body read as the type {@code type}'s abstract method returns, resolved through {@code declared}
+     * ({@code Supplier<Do>} answers a {@code Do}); read when first asked, since the bot wrote it to be late, and
+     * refused when it does not read. {@code null} for any other lambda, or a return type that cannot be told.
+     */
+    private Supplier<Object> answer(Class<?> type, Type declared, LambdaExpression lambda, SourceNode node) {
+        if (!lambda.parameters().isEmpty() || !(lambda.getBody() instanceof Expression body)) return null;
+        Class<?> returned = returned(type, declared);
+        if (returned == null || returned == void.class) return null;
+        SourceNode written = node.child(body);
+        Supplier<Optional<Object>> once = new Supplier<>() {
+            private Optional<Object> read;
+
+            @Override
+            public synchronized Optional<Object> get() {
+                if (read == null) read = arguments.read(returned, written);
+                return read;
+            }
+        };
+        return () -> once.get().orElseThrow(() -> new UnsupportedOperationException(
+                "`" + written.source() + "` does not read as a " + returned.getSimpleName()));
+    }
+
+    /** The class {@code type}'s one abstract method of no parameter returns, its type variables resolved through
+     * {@code declared}; {@code null} when there is no such method or its type cannot be told. */
+    private static Class<?> returned(Class<?> type, Type declared) {
+        Method sam = null;
+        for (Method method : type.getMethods()) {
+            if (!Modifier.isAbstract(method.getModifiers()) || method.getDeclaringClass() == Object.class) continue;
+            if (sam != null || method.getParameterCount() != 0) return null;
+            sam = method;
+        }
+        if (sam == null) return null;
+        Type answer = sam.getGenericReturnType();
+        if (answer instanceof TypeVariable<?> variable && declared instanceof ParameterizedType parameterized
+                && parameterized.getRawType() == type) {
+            TypeVariable<?>[] variables = type.getTypeParameters();
+            for (int i = 0; i < variables.length; i++) {
+                if (variables[i].getName().equals(variable.getName())) answer = parameterized.getActualTypeArguments()[i];
+            }
+        }
+        if (answer instanceof WildcardType wildcard && wildcard.getUpperBounds().length == 1) {
+            answer = wildcard.getUpperBounds()[0];
+        }
+        return switch (answer) {
+            case Class<?> plain -> plain;
+            case ParameterizedType parameterized when parameterized.getRawType() instanceof Class<?> raw -> raw;
+            default -> null;
         };
     }
 

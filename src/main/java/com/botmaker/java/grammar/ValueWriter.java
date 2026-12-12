@@ -18,8 +18,11 @@ import org.eclipse.jdt.core.dom.Name;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -113,6 +116,14 @@ final class ValueWriter {
     Optional<Expression> type(Type type, Object value, Names names) {
         if (type instanceof Class<?> cls) return ofClass(cls, value, names);
         Optional<ValueContainer<?>> container = ValueTypes.container(type);
+        // A type variable, a wildcard or an Enum<?> (a link's E extends Enum<E>) is written by the value's own class,
+        // which the parameter's bound already checked when the call was made.
+        boolean byValue = type instanceof TypeVariable<?> || type instanceof WildcardType
+                || type instanceof ParameterizedType parameterized && parameterized.getRawType() == Enum.class;
+        if (container.isEmpty() && value != null && byValue) {
+            return ofClass(value instanceof Enum<?> constant ? constant.getDeclaringClass() : value.getClass(), value,
+                    names);
+        }
         // A class the bot declares is BotRecords' to write; an unknown type is never written.
         if (container.isEmpty()) return Optional.empty();
         if (value == null || !container.get().type().isInstance(value)) return Optional.empty();

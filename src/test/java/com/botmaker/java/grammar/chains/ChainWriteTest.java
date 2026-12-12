@@ -246,6 +246,15 @@ class ChainWriteTest {
         assertEquals(twice, edit(twice, was -> was));
     }
 
+    /** An argument that is a chain of its own, named in full and with a comment, is kept as the bot wrote it. */
+    @Test
+    void chainedArgumentKeptAsWritten() {
+        String full = "Act.press(com.botmaker.java.grammar.chains.fixture.Tag.of(\"a\") /* the tag */)"
+                + ".then(Labels.B)";
+        assertEquals(full.replace("Labels.B", "Label.of(\"c\")"), edit(full, was -> was.then(Label.of("c"))));
+        assertEquals(full, edit(full, was -> was));
+    }
+
     @Test
     void importsOfNewParts() {
         JavaValue written = EMPTY.rewrite(Act.class, read(LINK).needs(Mark.of("x")), old(LINK), BotNames.NONE)

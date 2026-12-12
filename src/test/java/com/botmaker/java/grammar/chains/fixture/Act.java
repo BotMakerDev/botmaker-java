@@ -6,6 +6,7 @@ package com.botmaker.java.grammar.chains.fixture;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * The spike's {@code Do}, woven at {@code process-test-classes}: factories and links, no mark, no declaration.
@@ -86,6 +87,11 @@ public record Act(Tag input, List<Mark> serves, Label then, Condition until, Ord
 
     public Act then(Label label) {
         return new Act(input, serves, label, until, rankedBy, ways, checked, needs);
+    }
+
+    /** A link given its label late, as {@code Goal.done(() -> …)} is: it asks the supplier at once. */
+    public Act later(Supplier<Label> label) {
+        return then(label.get());
     }
 
     public Act until(Condition condition) {

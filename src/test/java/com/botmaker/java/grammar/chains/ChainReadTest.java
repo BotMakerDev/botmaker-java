@@ -52,6 +52,13 @@ class ChainReadTest {
         assertEquals(Optional.of("Progress::linked"), StandIns.source(act.until()));
     }
 
+    /** A lambda of no parameter stands in by its text, and answers its body read as the supplier's type. */
+    @Test
+    void lateLambdaAnswersItsBody() {
+        Act act = read("Act.press(Tag.of(\"a\")).later(() -> Label.of(\"c\"))");
+        assertEquals(Label.of("c"), act.then());
+    }
+
     @Test
     void varargsAndTwoArgLinks() {
         Act act = read("""
