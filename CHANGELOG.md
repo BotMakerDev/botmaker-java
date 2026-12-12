@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **`EnumStandIns`** (2026-12-12, plan `2026-12-11-press-first-of.md` phase 2): a constant of the bot's own enum,
+  which a host cannot load, stood in for by a class made from the enum's binary name and constant names
+  (`java.lang.classfile`, one class per declaration, over the platform loader). A plugin's value holding one
+  (`Do.pressFirst(…, TwoStepWay.TAP_YES, …)`) is built, read and written like any other; the writer spells it by its
+  class's name, the bot's.
+
 - **Declared links gone, constructors read and written as chain heads** (2026-12-12, plan
   `2026-12-11-recorded-chains.md` phase 8): `ExpressionReader`'s linked loop, `ValueWriter.linked` and
   `ValueGrammar.withersOf` are removed; a chain is read and written only by its recorded calls (`grammar.chains`).
