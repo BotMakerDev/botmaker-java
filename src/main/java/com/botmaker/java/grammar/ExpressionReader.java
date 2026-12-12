@@ -248,6 +248,18 @@ final class ExpressionReader {
             Optional<Object> chain = chains.read(expected, node);
             if (chain.isPresent()) return chain;
         }
+        // No type asked (a bot's constant, Pictures.X = new ImageTemplate(…).at(…)): the head says which woven type
+        // the chain is, and its links run on it as when that type is asked (2026-12-12).
+        if (expected == null) {
+            Expression head = head(invocation);
+            if (head != invocation) {
+                Optional<Object> chain = value(node.child(head), null, false)
+                        .map(Object::getClass)
+                        .filter(ChainReader::chainType)
+                        .flatMap(type -> chains.read(type, node));
+                if (chain.isPresent()) return chain;
+            }
+        }
         for (Call call : calls) {
             if (call.factory().kind() != Factory.Kind.STATIC || !assignable(expected, call)) continue;
             boolean exact = expected != null && boxed(expected).equals(ValueGrammar.classOf(call.component()));
@@ -264,6 +276,19 @@ final class ExpressionReader {
             if (built.isPresent()) return built;
         }
         return Optional.empty();
+    }
+
+    /**
+     * Where {@code call}'s chain starts: the creation or value its links are called on, or the factory call written on
+     * a class ({@code Button.of(…)}) or bare; {@code call} itself when it is that factory.
+     */
+    private static Expression head(MethodInvocation call) {
+        Expression at = call;
+        while (at instanceof MethodInvocation link && link.getExpression() != null
+                && !(unwrap(link.getExpression()) instanceof Name)) {
+            at = unwrap(link.getExpression());
+        }
+        return at;
     }
 
     /**

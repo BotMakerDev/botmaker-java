@@ -352,19 +352,38 @@ public final class ChainReader {
 
     /** The first of {@code methods} whose arguments read and that runs on {@code receiver}; empty for none. */
     private Optional<Object> run(Object receiver, List<Executable> methods, MethodInvocation call, SourceNode node) {
+        // An overload that read an argument only as a constant's name is taken last: Button.of(Pictures.OK) is
+        // of(ImageTemplate), the picture the bot declares, not of(Caption) holding the name alone (2026-12-12).
+        Optional<Object> byName = Optional.empty();
         for (Executable each : methods) {
             Method method = (Method) each;
             try {
                 Optional<Object[]> args = arguments(method, call.arguments(), node);
                 if (args.isEmpty()) continue;
+                boolean named = Arrays.stream(args.get()).anyMatch(ChainReader::namedOnly);
+                if (named && byName.isPresent()) continue;
                 Object result = method.invoke(receiver, args.get());
+                if (result != null && named) {
+                    byName = Optional.of(result);
+                    continue;
+                }
                 if (result != null) return Optional.of(result);
             } catch (InvocationTargetException | IllegalAccessException | RuntimeException | LinkageError e) {
                 // The plugin's code refused these arguments, used a stand-in, or one could not be made (a $named
                 // factory that threw, an element the array cannot hold): the next overload is tried.
             }
         }
-        return Optional.empty();
+        return byName;
+    }
+
+    /** Whether {@code arg} is a constant's name alone, a {@code $named} reference, and no value the bot declares. */
+    private static boolean namedOnly(Object arg) {
+        // A varargs argument is one array: any element of it read as a name alone counts.
+        if (arg instanceof Object[] spread) return Arrays.stream(spread).anyMatch(ChainReader::namedOnly);
+        return arg != null && Chains.of(arg)
+                .filter(calls -> !calls.isEmpty() && calls.getFirst() instanceof Call.Invoked invoked
+                        && invoked.method().getName().equals("$named"))
+                .isPresent();
     }
 
     private Optional<Object[]> arguments(Executable method, List<?> written, SourceNode node) {

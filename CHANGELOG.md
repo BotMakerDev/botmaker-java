@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A woven chain reads with no type asked** (2026-12-12): a bot's constant `Pictures.X = new ImageTemplate(…).at(…)`
+  read nothing once declared links were removed, so every `Button.of(Pictures.X)` read as `of(Caption)` holding
+  nothing and the host's map showed no picture, marker or look. The chain's head now names the woven type its links
+  run on, and of a link's overloads one that read an argument only as a `$named` reference is taken last.
 - **A stand-in from a plugin's copy of this module is one** (2026-12-12, plan `2026-12-11-press-first-of.md`
   phase 3): a plugin's loader holds its own `StandIns`, so the SDK's `SignIn::twoStepWays` was no stand-in to the
   host's copy and the whole chain fell back to its declared factory; `StandIns.source` and equality now know a
