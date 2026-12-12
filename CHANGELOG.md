@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A link's own words** (2026-12-12, plan `2026-12-12-chain-call-rows.md` phase 1): `ChainSlots.Link.says()` and
+  `Slot.says()` answer a link's `@Chains.Says` words, blank as none; a closed slot says nothing.
 - **A chain's slots and "+ add" from its links** (2026-12-12, plan `2026-12-11-recorded-chains.md` phase 6):
   `ValueGrammar.callsOfInitializer(type, node)` takes a woven chain apart one call at a time
   (`grammar.chains.ChainSlots.Slot`): a slot per call the bot wrote, named by its method, each argument typed by the

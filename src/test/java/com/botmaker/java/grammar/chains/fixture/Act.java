@@ -3,6 +3,8 @@
 
 package com.botmaker.java.grammar.chains.fixture;
 
+import com.botmaker.bot.chains.Chains;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -85,6 +87,7 @@ public record Act(Tag input, List<Mark> serves, Label then, Condition until, Ord
         return new Act(input, all, then, until, rankedBy, ways, checked, needs);
     }
 
+    @Chains.Says("Runs the label after it.")
     public Act then(Label label) {
         return new Act(input, serves, label, until, rankedBy, ways, checked, needs);
     }

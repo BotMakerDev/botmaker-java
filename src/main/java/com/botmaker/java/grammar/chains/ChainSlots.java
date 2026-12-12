@@ -48,6 +48,11 @@ public final class ChainSlots {
         public boolean closed() {
             return method.isEmpty();
         }
+
+        /** What its method does, as {@link Chains.Says} words it; empty for a closed slot or a link that does not. */
+        public Optional<String> says() {
+            return method.flatMap(ChainSlots::says);
+        }
     }
 
     /**
@@ -61,6 +66,18 @@ public final class ChainSlots {
         public String name() {
             return method.getName();
         }
+
+        /** What it does, as {@link Chains.Says} words it; empty when the link does not, and the javadoc's turn comes. */
+        public Optional<String> says() {
+            return ChainSlots.says(method);
+        }
+    }
+
+    private static Optional<String> says(Method method) {
+        return Optional.ofNullable(method.getAnnotation(Chains.Says.class))
+                .map(Chains.Says::value)
+                .map(String::strip)
+                .filter(words -> !words.isEmpty());
     }
 
     /**

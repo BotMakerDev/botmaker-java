@@ -82,6 +82,20 @@ class ChainSlotsTest {
         assertEquals(List.of(), ValueGrammar.links(String.class));
     }
 
+    @Test
+    void saysFromTheAnnotation() {
+        List<ChainSlots.Link> links = ValueGrammar.links(Act.class);
+        ChainSlots.Link then = links.stream().filter(link -> link.name().equals("then")).findFirst().orElseThrow();
+        ChainSlots.Link until = links.stream().filter(link -> link.name().equals("until")).findFirst().orElseThrow();
+
+        assertEquals(Optional.of("Runs the label after it."), then.says());
+        assertEquals(Optional.empty(), until.says(), "no annotation: the editor falls back to the javadoc");
+        List<ChainSlots.Slot> slots = slots("Act.press(Tag.of(\"a\")).check(Facts::x).then(Labels.B)");
+        assertEquals(Optional.of("Runs the label after it."), slots.get(2).says());
+        assertEquals(Optional.empty(), slots.get(1).says(), "a closed slot has no method to ask");
+        assertEquals(Optional.empty(), slots.getFirst().says());
+    }
+
     private static List<ChainSlots.Slot> slots(String source) {
         return EMPTY.callsOfInitializer(Act.class, parse(source))
                 .orElseThrow(() -> new AssertionError("no slots: " + source));
