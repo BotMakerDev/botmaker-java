@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A chain's initializer written over its old text** (2026-12-12, plan `2026-12-12-chain-call-rows.md` phase 4):
+  `ValueGrammar.initializer(type, value, old)` writes a woven value as an edit of the chain it was read from, fully
+  qualified, so the calls it leaves alone keep their text, comments and lines; any other value is written whole.
 - **A link's own words** (2026-12-12, plan `2026-12-12-chain-call-rows.md` phase 1): `ChainSlots.Link.says()` and
   `Slot.says()` answer a link's `@Chains.Says` words, blank as none; a closed slot says nothing.
 - **A chain's slots and "+ add" from its links** (2026-12-12, plan `2026-12-11-recorded-chains.md` phase 6):

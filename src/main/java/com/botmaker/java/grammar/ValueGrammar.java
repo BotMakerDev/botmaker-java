@@ -320,6 +320,21 @@ public final class ValueGrammar {
     }
 
     /**
+     * {@link #initializer(Type, Object)} as an edit of {@code old}, the chain the value was read from (2026-12-12): its
+     * untouched calls, comments and line breaks stay ({@link ChainWriter}). Any other value, or an old tree that is not
+     * the chain's own text, is written whole.
+     */
+    public Optional<JavaValue> initializer(Type type, Object value, SourceNode old) {
+        if (old != null && ChainWriter.chained(value)) {
+            ValueWriter.Names names = new ValueWriter.Names(true);
+            Optional<JavaValue> edited = ChainWriter.rewrite(value, old, writer.spelling(names))
+                    .flatMap(SourceNode::parse).map(names::kept);
+            if (edited.isPresent()) return edited;
+        }
+        return initializer(type, value);
+    }
+
+    /**
      * {@code value} written with every type by its simple name, and the imports that makes necessary — what
      * a slot in a user's own file is given, since that file is one a person reads.
      */
