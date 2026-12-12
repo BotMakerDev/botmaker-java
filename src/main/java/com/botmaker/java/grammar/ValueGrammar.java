@@ -8,7 +8,6 @@ import com.botmaker.java.grammar.chains.ChainSlots;
 import com.botmaker.java.grammar.chains.ChainWriter;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
-import com.botmaker.plugin.api.value.Wither;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -429,7 +428,7 @@ public final class ValueGrammar {
     /**
      * {@link #compose} for a type written as a call: its component's factory over parts already written, which
      * may be any expression — a migration's parameter. Empty when the factory is not a static method or a
-     * constructor, or takes another count; a wither's part is not one of them.
+     * constructor, or takes another count.
      */
     public Optional<JavaValue> call(Class<?> type, List<JavaValue> parts) {
         return writer.call(canonical(type), parts);
@@ -437,8 +436,7 @@ public final class ValueGrammar {
 
     /**
      * What a person reads each of {@code component}'s parts as: the factory's parameter names when the class was
-     * compiled with them, else each part's simple type name; a wither's part, after the factory's, by the
-     * wither's own name ({@code described}, {@code goesHome}).
+     * compiled with them, else each part's simple type name.
      */
     public static List<String> partLabels(ComponentType<?> component) {
         List<Class<?>> types = componentTypesOf(component);
@@ -450,16 +448,9 @@ public final class ValueGrammar {
         } catch (RuntimeException | LinkageError e) {
             // labels are a courtesy; the type names below still say what each part is
         }
-        List<? extends Wither<?>> withers = withersOf(component);
-        if (withers.size() > types.size()) withers = List.of();
-        int fixed = types.size() - withers.size();
-        boolean useNames = named.length == fixed
+        boolean useNames = named.length == types.size()
                 && java.util.Arrays.stream(named).allMatch(java.lang.reflect.Parameter::isNamePresent);
-        for (int i = 0; i < types.size(); i++) {
-            Wither<?> wither = i < fixed ? null : withers.get(i - fixed);
-            if (wither != null) out.add(wither.method().getName());
-            else out.add(useNames ? named[i].getName() : types.get(i).getSimpleName());
-        }
+        for (int i = 0; i < types.size(); i++) out.add(useNames ? named[i].getName() : types.get(i).getSimpleName());
         return out;
     }
 
@@ -644,20 +635,6 @@ public final class ValueGrammar {
         try {
             List<Class<?>> declared = component.componentTypes();
             return declared == null ? List.of() : declared;
-        } catch (RuntimeException | LinkageError e) {
-            return List.of();
-        }
-    }
-
-    /**
-     * The links {@code component} is written with after its factory, or none when it declares none, answers
-     * null or throws: a call whose withers cannot be asked about is written and read as its factory alone.
-     */
-    public static List<? extends Wither<?>> withersOf(ComponentType<?> component) {
-        try {
-            List<? extends Wither<?>> withers = component.withers();
-            // Not contains(null): an immutable list throws on the question.
-            return withers == null || withers.stream().anyMatch(java.util.Objects::isNull) ? List.of() : withers;
         } catch (RuntimeException | LinkageError e) {
             return List.of();
         }

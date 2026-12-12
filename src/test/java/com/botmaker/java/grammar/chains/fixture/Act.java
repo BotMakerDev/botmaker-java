@@ -81,6 +81,13 @@ public record Act(Tag input, List<Mark> serves, Label then, Condition until, Ord
         return new Act(input, serves, then, until, rankedBy, all, checked, needs);
     }
 
+    /** A link taking a list of values that have links of their own: {@code .shows(List.of(new Shot("a").frames(3)))}. */
+    public Act shows(List<Shot> shots) {
+        List<Object> all = new ArrayList<>(needs);
+        all.addAll(shots);
+        return new Act(input, serves, then, until, rankedBy, ways, checked, all);
+    }
+
     public Act serves(Mark... marks) {
         List<Mark> all = new ArrayList<>(serves);
         all.addAll(Arrays.asList(marks));

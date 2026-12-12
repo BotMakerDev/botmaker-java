@@ -7,7 +7,6 @@ import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.chains.ChainReader;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
-import com.botmaker.plugin.api.value.Wither;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.FieldAccess;
@@ -24,11 +23,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -42,7 +38,8 @@ import java.util.function.Supplier;
  *   <li>{@code Owner.m(…)}, through a declared static factory or a host container;</li>
  *   <li>{@code x.m(…)}, through a declared instance factory, where {@code x} is read as part 0. Chains compose
  *       because reading recurses;</li>
- *   <li>{@code factory(…).with(…).flag()}, through a declaration's withers, unwound down to its own factory;</li>
+ *   <li>a woven type's chain, {@code factory(…).link(…)} or {@code new Owner(…).link(…)}, by its own methods
+ *       ({@link ChainReader});</li>
  *   <li>{@code Owner.NAME}, as an enum constant or a {@code public static final} field of a class a plugin
  *       declares.</li>
  * </ul>
@@ -217,6 +214,11 @@ final class ExpressionReader {
 
     private Optional<Object> construct(SourceNode node, Class<?> expected) {
         ClassInstanceCreation creation = (ClassInstanceCreation) node.node();
+        // A woven type's constructor starts its chain: read by the chain reader, the value holds the call.
+        if (expected != null && ChainReader.chainType(expected)) {
+            Optional<Object> chain = chains.read(expected, node);
+            if (chain.isPresent()) return chain;
+        }
         for (ValueContainer<?> container : grammar.containers()) {
             if ((expected == null || expected.isAssignableFrom(container.type()))
                     && container.factory().matches(creation)) {
@@ -261,14 +263,6 @@ final class ExpressionReader {
             Optional<Object> built = build(call, List.of(receiver.get()), arguments(invocation), node);
             if (built.isPresent()) return built;
         }
-        // After the declared chains: a wither is matched by its name alone, and a chain declaration naming the
-        // same method is the more specific reading.
-        for (Call call : calls) {
-            if (!assignable(expected, call)) continue;
-            boolean exact = expected != null && boxed(expected).equals(ValueGrammar.classOf(call.component()));
-            Optional<Object> linked = linked(call, node, bare && exact);
-            if (linked.isPresent()) return linked;
-        }
         return Optional.empty();
     }
 
@@ -276,7 +270,12 @@ final class ExpressionReader {
      * One argument of a woven method: what the grammar reads, else a chain or a bot's constant of a woven type. The
      * chain reader stands in for what is left.
      */
-    private Optional<Object> chainArgument(Class<?> type, SourceNode node) {
+    private Optional<Object> chainArgument(Class<?> type, Type declared, SourceNode node) {
+        // A container parameter (List<Inside>) reads its parts as their own type, so a part's links read too.
+        if (declared != null && !(declared instanceof Class<?>) && ValueTypes.container(declared).isPresent()) {
+            Optional<Object> parts = read(declared, node);
+            if (parts.isPresent()) return parts;
+        }
         Optional<Object> read = JdkLiterals.handles(type) ? jdk(type, node) : value(node, type, true);
         return read.filter(value -> boxed(type).isInstance(value)).or(() -> chained(type, node));
     }
@@ -291,156 +290,6 @@ final class ExpressionReader {
         return switch (unwrap(node.node())) {
             case Name ignored when Chains.woven(type) -> Optional.of(Chains.named(type, node.source()));
             case FieldAccess ignored when Chains.woven(type) -> Optional.of(Chains.named(type, node.source()));
-            case null, default -> Optional.empty();
-        };
-    }
-
-    /**
-     * {@code factory(…).link(…).link()}: links of {@code call}'s withers, in any order and each at most once,
-     * down to a call of its own factory (2026-10-09). The factory's value is taken apart, each link's part set
-     * over the one the factory made, and the whole built back — so a link left out reads as the factory makes
-     * it, and the same value reads the same whichever order its links were written in.
-     */
-    private Optional<Object> linked(Call call, SourceNode node, boolean bare) {
-        List<? extends Wither<?>> withers = ValueGrammar.withersOf(call.component());
-        if (withers.isEmpty()) return Optional.empty();
-        List<MethodInvocation> links = new ArrayList<>();
-        Expression at = unwrap(node.node());
-        while (at instanceof MethodInvocation invocation && invocation.getExpression() != null) {
-            if (witherOf(withers, invocation) < 0) break;
-            links.add(invocation);
-            at = unwrap(invocation.getExpression());
-        }
-        if (links.isEmpty()) return Optional.empty();
-        Optional<Object> made = own(call, node.child(at), bare);
-        if (made.isEmpty()) return Optional.empty();
-        List<Object> parts;
-        try {
-            List<Object> taken = call.component().componentsOf(made.get());
-            if (taken == null) return Optional.empty();
-            parts = new ArrayList<>(taken);
-        } catch (RuntimeException | LinkageError e) {
-            return Optional.empty();
-        }
-        int fixed = parts.size() - withers.size();
-        if (fixed < 0) return Optional.empty();
-        Set<Integer> set = new HashSet<>();
-        for (MethodInvocation link : links) {
-            int index = witherOf(withers, link);
-            Wither<?> wither = withers.get(index);
-            Object part = Boolean.TRUE;
-            if (!wither.flag()) {
-                // One link name may be several withers, one per part type — .whenOff(Class), .whenOff(Flow)
-                // (2026-10-12), .needs(Goal...), .needs(Condition...) (2026-11-06): the first whose part reads as
-                // a value is the one written. A part kept as its source is the last resort, since another may read
-                // it as a value: the first wither that takes the text, else the first wither's.
-                Optional<Object> read = Optional.empty();
-                Optional<Object> kept = Optional.empty();
-                int keptAt = index;
-                for (int i = index; i < withers.size() && read.isEmpty(); i++) {
-                    Wither<?> each = withers.get(i);
-                    if (each.flag() || !each.method().getName().equals(wither.method().getName())
-                            || !takes(each, link)) {
-                        continue;
-                    }
-                    Optional<Object> candidate = linkPart(each, node, link);
-                    if (candidate.isEmpty()) continue;
-                    if (!asSource(each, candidate.get())) {
-                        read = candidate;
-                        index = i;
-                    } else if (kept.isEmpty() && accepts(each, made.get(), candidate.get())) {
-                        kept = candidate;
-                        keptAt = i;
-                    }
-                }
-                if (read.isEmpty() && kept.isPresent()) {
-                    read = kept;
-                    index = keptAt;
-                }
-                if (read.isEmpty()) read = linkPart(wither, node, link);
-                if (read.isEmpty()) return Optional.empty();
-                part = read.get();
-            }
-            // A varargs link written twice, .serves(A).serves(B), adds to what it holds, as each call does at run
-            // time; it is written back as one. Any other part set twice is a chain no writer made, and which one
-            // counts is the bot's runtime's to say.
-            if (!set.add(index)) {
-                if (!withers.get(index).spread() || !(parts.get(fixed + index) instanceof List<?> before)
-                        || !(part instanceof List<?> more)) {
-                    return Optional.empty();
-                }
-                // The chain is read from its last call in: this call came before the one already read.
-                List<Object> both = new ArrayList<>(more);
-                both.addAll(before);
-                part = Collections.unmodifiableList(both);
-            }
-            parts.set(fixed + index, part);
-        }
-        try {
-            return Optional.ofNullable(call.component().build(Collections.unmodifiableList(parts)));
-        } catch (RuntimeException | LinkageError e) {
-            return Optional.empty();
-        }
-    }
-
-    /** Whether {@code wither} builds a value of {@code part} — a part kept as text that its holder turns into one. */
-    private static boolean accepts(Wither<?> wither, Object value, Object part) {
-        try {
-            return wither.applyTo(value, part) != null;
-        } catch (RuntimeException | LinkageError e) {
-            return false;
-        }
-    }
-
-    /** Which of {@code withers} {@code invocation} is a link of, by name and argument count; -1 for none. */
-    private static int witherOf(List<? extends Wither<?>> withers, MethodInvocation invocation) {
-        String name = invocation.getName().getIdentifier();
-        for (int i = 0; i < withers.size(); i++) {
-            Wither<?> wither = withers.get(i);
-            if (wither.method().getName().equals(name) && takes(wither, invocation)) return i;
-        }
-        return -1;
-    }
-
-    /** Whether {@code wither} is written with as many arguments as {@code invocation}: a spread one with any, one up. */
-    private static boolean takes(Wither<?> wither, MethodInvocation invocation) {
-        int arguments = invocation.arguments().size();
-        if (wither.flag()) return arguments == 0;
-        return wither.spread() ? arguments >= 1 : arguments == 1;
-    }
-
-    /** {@code link}'s part as {@code wither} holds it: its one argument, or every argument of a spread link as a list. */
-    private Optional<Object> linkPart(Wither<?> wither, SourceNode node, MethodInvocation link) {
-        if (!wither.spread()) return readPart(wither.partType(), node.child(arguments(link).getFirst()));
-        List<Object> elements = new ArrayList<>();
-        for (Expression argument : arguments(link)) {
-            Optional<Object> element = readPart(wither.elementType(), node.child(argument));
-            if (element.isEmpty()) return Optional.empty();
-            elements.add(element.get());
-        }
-        return Optional.of(Collections.unmodifiableList(elements));
-    }
-
-    /** Whether {@code read} is a part kept as its source, for a wither that holds no text: some element of it, if spread. */
-    private static boolean asSource(Wither<?> wither, Object read) {
-        if (!wither.spread()) return read instanceof String && !wither.partType().isAssignableFrom(String.class);
-        return !wither.elementType().isAssignableFrom(String.class) && read instanceof List<?> elements
-                && elements.stream().anyMatch(String.class::isInstance);
-    }
-
-    /** {@code node} read as a call of {@code call}'s own factory, and nothing else. */
-    private Optional<Object> own(Call call, SourceNode node, boolean bare) {
-        Factory factory = call.factory();
-        return switch (unwrap(node.node())) {
-            case ClassInstanceCreation creation when factory.matches(creation) ->
-                    build(call, List.of(), arguments(creation), node);
-            case MethodInvocation invocation when factory.kind() == Factory.Kind.STATIC
-                                                  && factory.matches(invocation, bare) ->
-                    build(call, List.of(), arguments(invocation), node);
-            case MethodInvocation invocation when factory.kind() == Factory.Kind.RECEIVER
-                                                  && factory.matches(invocation, false) ->
-                    value(node.child(invocation.getExpression()), factory.owner(), false)
-                            .flatMap(receiver -> build(call, List.of(receiver), arguments(invocation), node));
             case null, default -> Optional.empty();
         };
     }

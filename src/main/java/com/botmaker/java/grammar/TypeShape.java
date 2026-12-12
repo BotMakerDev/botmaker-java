@@ -37,7 +37,7 @@ public sealed interface TypeShape {
         }
     }
 
-    /** A type a plugin writes as a call: its binary name, its factory's name, and each part, withers included. */
+    /** A type a plugin writes as a call: its binary name, its factory's name, and each part. */
     record OfCall(String name, String factory, List<Part> parts) implements TypeShape {
 
         public OfCall {

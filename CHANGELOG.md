@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **Declared links gone, constructors read and written as chain heads** (2026-12-12, plan
+  `2026-12-11-recorded-chains.md` phase 8): `ExpressionReader`'s linked loop, `ValueWriter.linked` and
+  `ValueGrammar.withersOf` are removed; a chain is read and written only by its recorded calls (`grammar.chains`).
+  `ChainReader` reads a bare `new X(…)` and `new X(…).link(…)` of a woven class, `ChainWriter` writes such a head
+  back, and `ChainSlots` answers a slot's `Executable`. A part's label is its factory parameter's name, else its type's.
+  A link's argument is read by the parameter's generic type (`ChainReader.Arguments` takes it), so
+  `.places(List.of(Inside.of(…).column(2)))` reads each element with its own links instead of turning opaque.
+
 - **A chain's initializer written over its old text** (2026-12-12, plan `2026-12-12-chain-call-rows.md` phase 4):
   `ValueGrammar.initializer(type, value, old)` writes a woven value as an edit of the chain it was read from, fully
   qualified, so the calls it leaves alone keep their text, comments and lines; any other value is written whole.

@@ -7,9 +7,12 @@ import com.botmaker.bot.chains.Call;
 import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -32,13 +35,14 @@ public final class ChainSlots {
      * One call of a chain as the bot wrote it.
      *
      * @param name      the method's name
-     * @param method    the method it ran; empty for an opaque call, a closed slot shown as {@code written}
+     * @param method    the method or constructor it ran; empty for an opaque call, a closed slot shown as
+     *                  {@code written}. A constructor's slot is named {@code new Owner} and is the chain's first.
      * @param arguments each argument as written, typed by the method's parameter (a varargs element by its
      *                  component); empty for a closed slot
      * @param text      the call as written without its receiver, {@code check(Facts::x)}: what a closed slot shows and
      *                  keeps
      */
-    public record Slot(String name, Optional<Method> method, List<ValueGrammar.Part> arguments, String text) {
+    public record Slot(String name, Optional<Executable> method, List<ValueGrammar.Part> arguments, String text) {
 
         public Slot {
             arguments = List.copyOf(arguments);
@@ -73,7 +77,7 @@ public final class ChainSlots {
         }
     }
 
-    private static Optional<String> says(Method method) {
+    private static Optional<String> says(Executable method) {
         return Optional.ofNullable(method.getAnnotation(Chains.Says.class))
                 .map(Chains.Says::value)
                 .map(String::strip)
@@ -87,26 +91,24 @@ public final class ChainSlots {
      */
     public static Optional<List<Slot>> of(Object value, SourceNode node) {
         List<Call> calls = Chains.of(value).orElse(null);
-        if (calls == null || node == null || !(ChainReader.unwrap(node.node()) instanceof MethodInvocation outer)) {
-            return Optional.empty();
-        }
-        List<MethodInvocation> written = new ArrayList<>();
-        for (Expression at = outer; ChainReader.unwrap(at) instanceof MethodInvocation call; at = call.getExpression()) {
-            written.addFirst(call);
-        }
-        if (calls.size() < written.size()) return Optional.empty();
+        if (calls == null || node == null) return Optional.empty();
+        List<Expression> written = new ArrayList<>();
+        Expression at = ChainReader.unwrap(node.node());
+        for (; at instanceof MethodInvocation call; at = ChainReader.unwrap(call.getExpression())) written.addFirst(call);
+        // A chain started by new Owner(…): the constructor is its first slot.
+        if (at instanceof ClassInstanceCreation created) written.addFirst(created);
+        if (written.isEmpty() || calls.size() < written.size()) return Optional.empty();
         List<Call> recorded = calls.subList(calls.size() - written.size(), calls.size());
         List<Slot> slots = new ArrayList<>(written.size());
         for (int i = 0; i < written.size(); i++) {
-            MethodInvocation call = written.get(i);
-            String name = call.getName().getIdentifier();
-            String text = ChainReader.opaqueSource(call, node);
-            Slot slot = switch (recorded.get(i)) {
-                case Call.Invoked invoked when invoked.method().getName().equals(name)
-                        && ChainReader.fits(invoked.method(), call) ->
-                        new Slot(name, Optional.of(invoked.method()), arguments(invoked.method(), call, node), text);
-                case Call.Opaque opaque when opaque.name().equals(name) ->
-                        new Slot(name, Optional.empty(), List.of(), opaque.source());
+            Slot slot = switch (written.get(i)) {
+                case ClassInstanceCreation created -> recorded.get(i) instanceof Call.Invoked invoked
+                        && invoked.method() instanceof Constructor<?> constructor
+                        && ChainReader.fits(constructor, created.arguments().size())
+                        ? new Slot("new " + constructor.getDeclaringClass().getSimpleName(), Optional.of(constructor),
+                                arguments(constructor, created.arguments(), node), text(created, node))
+                        : null;
+                case MethodInvocation call -> slot(recorded.get(i), call, node);
                 default -> null;
             };
             if (slot == null) return Optional.empty();
@@ -115,12 +117,30 @@ public final class ChainSlots {
         return Optional.of(List.copyOf(slots));
     }
 
-    private static List<ValueGrammar.Part> arguments(Method method, MethodInvocation call, SourceNode node) {
+    private static Slot slot(Call recorded, MethodInvocation call, SourceNode node) {
+        String name = call.getName().getIdentifier();
+        return switch (recorded) {
+            case Call.Invoked invoked when invoked.method() instanceof Method method && method.getName().equals(name)
+                    && ChainReader.fits(method, call.arguments().size()) ->
+                    new Slot(name, Optional.of(method), arguments(method, call.arguments(), node),
+                            ChainReader.opaqueSource(call, node));
+            case Call.Opaque opaque when opaque.name().equals(name) ->
+                    new Slot(name, Optional.empty(), List.of(), opaque.source());
+            default -> null;
+        };
+    }
+
+    /** {@code created} as the bot wrote it. */
+    private static String text(ClassInstanceCreation created, SourceNode node) {
+        return node.text() == null ? created.toString()
+                : node.text().substring(created.getStartPosition(), created.getStartPosition() + created.getLength());
+    }
+
+    private static List<ValueGrammar.Part> arguments(Executable method, List<?> written, SourceNode node) {
         Type[] types = method.getGenericParameterTypes();
         if (types.length != method.getParameterCount()) types = method.getParameterTypes();
         int fixed = method.isVarArgs() ? types.length - 1 : types.length;
         List<ValueGrammar.Part> parts = new ArrayList<>();
-        List<?> written = call.arguments();
         for (int i = 0; i < written.size(); i++) {
             Type form = i < fixed ? types[i] : component(types[fixed]);
             parts.add(new ValueGrammar.Part(form, node.child((Expression) written.get(i))));

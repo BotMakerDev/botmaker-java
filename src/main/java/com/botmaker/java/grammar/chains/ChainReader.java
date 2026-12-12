@@ -8,14 +8,19 @@ import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.JavaNames;
 import com.botmaker.java.grammar.SourceNames;
 import com.botmaker.java.grammar.SourceNode;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.LambdaExpression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.MethodReference;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.ParenthesizedExpression;
+import org.eclipse.jdt.core.dom.QualifiedType;
+import org.eclipse.jdt.core.dom.SimpleType;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -47,10 +52,13 @@ import java.util.function.Supplier;
  */
 public final class ChainReader {
 
-    /** The grammar's reading of one argument as {@code type}, empty when it cannot. */
+    /**
+     * The grammar's reading of one argument as {@code type}, empty when it cannot; {@code declared} is the parameter's
+     * generic type, so a {@code List<Inside>} reads each element as an {@code Inside}, links and all.
+     */
     @FunctionalInterface
     public interface Arguments {
-        Optional<Object> read(Class<?> type, SourceNode node);
+        Optional<Object> read(Class<?> type, Type declared, SourceNode node);
     }
 
     private static final ClassValue<Boolean> CHAIN_TYPES = new ClassValue<>() {
@@ -116,7 +124,9 @@ public final class ChainReader {
 
     /** {@code node}, a call chain, read as an {@code expected}; empty when its factory cannot be run. */
     public Optional<Object> read(Class<?> expected, SourceNode node) {
-        if (!(unwrap(node.node()) instanceof MethodInvocation outer)) return Optional.empty();
+        Expression top = unwrap(node.node());
+        if (top instanceof ClassInstanceCreation created) return construct(expected, created, node);
+        if (!(top instanceof MethodInvocation outer)) return Optional.empty();
         List<MethodInvocation> links = new ArrayList<>();
         MethodInvocation innermost = outer;
         while (true) {
@@ -126,13 +136,16 @@ public final class ChainReader {
         }
         Optional<Object> value;
         List<Class<?>> factoryOwners = factoryOwners(expected, innermost);
-        if (!factoryOwners.isEmpty()) {
+        if (unwrap(innermost.getExpression()) instanceof ClassInstanceCreation created) {
+            // new ImageTemplate("images/ore.png").at(…): the constructor starts the chain, every call is a link.
+            value = construct(expected, created, node);
+        } else if (!factoryOwners.isEmpty()) {
             value = run(null, staticMethods(factoryOwners, innermost), innermost, node);
             links.removeFirst();
         } else {
             // A bot's constant or field the chain starts from: Screens.HOME.tap.then(…). Its first link has to run,
             // as a factory has, or any unknown Owner.m(…) would read as a reference to Owner.
-            value = arguments.read(expected, node.child(innermost.getExpression()));
+            value = arguments.read(expected, expected, node.child(innermost.getExpression()));
             if (value.isEmpty()) return Optional.empty();
             value = run(value.get(), links(value.get().getClass(), innermost), innermost, node);
             links.removeFirst();
@@ -170,6 +183,45 @@ public final class ChainReader {
         return Optional.of(copy);
     }
 
+    /**
+     * {@code new Owner(…)} read as an {@code expected}: the first public constructor of a woven class the name refers
+     * to whose arguments read and that runs, recorded as the chain's start; empty for none, or an anonymous class.
+     */
+    private Optional<Object> construct(Class<?> expected, ClassInstanceCreation created, SourceNode node) {
+        if (created.getAnonymousClassDeclaration() != null || created.getExpression() != null) return Optional.empty();
+        Name name = switch (created.getType()) {
+            case SimpleType simple -> simple.getName();
+            case QualifiedType qualified -> qualified.getName();
+            default -> null;
+        };
+        if (name == null) return Optional.empty();
+        List<Constructor<?>> found = new ArrayList<>();
+        for (Class<?> owner : candidates(expected)) {
+            if (!chainType(owner) || !SourceNames.refersTo(name, JavaNames.canonical(owner))) continue;
+            try {
+                for (Constructor<?> constructor : owner.getConstructors()) {
+                    if (fits(constructor, created.arguments().size())) found.add(constructor);
+                }
+            } catch (LinkageError | SecurityException e) {
+                // Constructors naming a type this loader lacks: none of them runs.
+            }
+        }
+        for (Executable each : narrowestFirst(found)) {
+            Constructor<?> constructor = (Constructor<?>) each;
+            try {
+                Optional<Object[]> args = arguments(constructor, created.arguments(), node);
+                if (args.isEmpty()) continue;
+                Object value = constructor.newInstance(args.get());
+                // Run here, not at a woven site: recorded by hand, with arguments of its own.
+                Chains.built(value, constructor, args.get().clone());
+                return Optional.of(value);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                // The plugin's code refused these arguments: the next constructor is tried.
+            }
+        }
+        return Optional.empty();
+    }
+
     // ---- the methods a call may be -------------------------------------------------------------------------
 
     /**
@@ -177,13 +229,24 @@ public final class ChainReader {
      * import) the type read and its enclosing classes; empty when the call is on a value.
      */
     private List<Class<?>> factoryOwners(Class<?> expected, MethodInvocation call) {
-        Set<Class<?>> candidates = new LinkedHashSet<>();
-        for (Class<?> at = expected; at != null; at = at.getEnclosingClass()) candidates.add(at);
-        // A sealed type's kinds make it: Button.of(…) read as an Input.
-        if (expected != null && expected.isSealed()) candidates.addAll(List.of(expected.getPermittedSubclasses()));
         Expression qualifier = unwrap(call.getExpression());
-        if (qualifier == null) return List.copyOf(candidates);
+        if (qualifier == null) return List.copyOf(near(expected));
         if (!(qualifier instanceof Name name)) return List.of();
+        return candidates(expected).stream()
+                .filter(owner -> SourceNames.refersTo(name, JavaNames.canonical(owner))).toList();
+    }
+
+    /** The type read, its enclosing classes and, for a sealed type, its kinds: {@code Button.of(…)} read as an Input. */
+    private static Set<Class<?>> near(Class<?> expected) {
+        Set<Class<?>> near = new LinkedHashSet<>();
+        for (Class<?> at = expected; at != null; at = at.getEnclosingClass()) near.add(at);
+        if (expected != null && expected.isSealed()) near.addAll(List.of(expected.getPermittedSubclasses()));
+        return near;
+    }
+
+    /** Every class a written name may refer to: {@link #near}, the helper owners, and the classes nested in them. */
+    private List<Class<?>> candidates(Class<?> expected) {
+        Set<Class<?>> candidates = near(expected);
         candidates.addAll(owners);
         for (Class<?> owner : List.copyOf(candidates)) {
             try {
@@ -192,10 +255,10 @@ public final class ChainReader {
                 // Nested classes this loader cannot see are no owners.
             }
         }
-        return candidates.stream().filter(owner -> SourceNames.refersTo(name, JavaNames.canonical(owner))).toList();
+        return List.copyOf(candidates);
     }
 
-    private static List<Method> staticMethods(List<Class<?>> owners, MethodInvocation call) {
+    private static List<Executable> staticMethods(List<Class<?>> owners, MethodInvocation call) {
         List<Method> found = new ArrayList<>();
         for (Class<?> owner : owners) {
             for (Method method : publicMethods(owner)) {
@@ -205,7 +268,7 @@ public final class ChainReader {
         return narrowestFirst(found);
     }
 
-    private static List<Method> links(Class<?> type, MethodInvocation call) {
+    private static List<Executable> links(Class<?> type, MethodInvocation call) {
         List<Method> found = new ArrayList<>();
         for (Method method : publicMethods(type)) {
             if (!Modifier.isStatic(method.getModifiers()) && callable(method, call)) found.add(method);
@@ -233,12 +296,12 @@ public final class ChainReader {
      * {@code getClass()} or any JDK method through a chain.
      */
     private static boolean callable(Method method, MethodInvocation call) {
-        return method.getName().equals(call.getName().getIdentifier()) && woven(method) && fits(method, call);
+        return method.getName().equals(call.getName().getIdentifier()) && woven(method)
+                && fits(method, call.arguments().size());
     }
 
-    /** Whether {@code call}'s argument count fits {@code method}'s parameters. */
-    static boolean fits(Method method, MethodInvocation call) {
-        int written = call.arguments().size();
+    /** Whether {@code written} arguments fit {@code method}'s parameters. */
+    static boolean fits(Executable method, int written) {
         int declared = method.getParameterCount();
         return method.isVarArgs() ? written >= declared - 1 : written == declared;
     }
@@ -248,12 +311,13 @@ public final class ChainReader {
      * parameters, then {@code int} before the wider primitives a literal also reads as; so {@code needs(Condition…)}
      * and {@code needs(Goal…)} read a text the same way every time (spec § Left to the builder).
      */
-    private static List<Method> narrowestFirst(List<Method> methods) {
+    private static List<Executable> narrowestFirst(List<? extends Executable> methods) {
         return methods.stream()
-                .sorted(Comparator.comparing(Method::isVarArgs)
-                        .thenComparingInt((Method method) -> -depth(method))
+                .sorted(Comparator.comparing(Executable::isVarArgs)
+                        .thenComparingInt((Executable method) -> -depth(method))
                         .thenComparingInt(ChainReader::primitiveRank)
-                        .thenComparing(Method::toGenericString))
+                        .thenComparing(Executable::toGenericString))
+                .map(Executable.class::cast)
                 .toList();
     }
 
@@ -261,7 +325,7 @@ public final class ChainReader {
         return name + Arrays.toString(parameters);
     }
 
-    private static int primitiveRank(Method method) {
+    private static int primitiveRank(Executable method) {
         int rank = 0;
         for (Class<?> type : method.getParameterTypes()) rank += PRIMITIVE_ORDER.indexOf(type) + 1;
         return rank;
@@ -271,7 +335,7 @@ public final class ChainReader {
     private static final List<Class<?>> PRIMITIVE_ORDER = List.of(boolean.class, int.class, long.class, float.class,
             double.class, char.class, short.class, byte.class);
 
-    private static int depth(Method method) {
+    private static int depth(Executable method) {
         int depth = 0;
         for (Class<?> type : method.getParameterTypes()) depth += supertypes(type);
         return depth;
@@ -287,10 +351,11 @@ public final class ChainReader {
     // ---- running one call ------------------------------------------------------------------------------------
 
     /** The first of {@code methods} whose arguments read and that runs on {@code receiver}; empty for none. */
-    private Optional<Object> run(Object receiver, List<Method> methods, MethodInvocation call, SourceNode node) {
-        for (Method method : methods) {
+    private Optional<Object> run(Object receiver, List<Executable> methods, MethodInvocation call, SourceNode node) {
+        for (Executable each : methods) {
+            Method method = (Method) each;
             try {
-                Optional<Object[]> args = arguments(method, call, node);
+                Optional<Object[]> args = arguments(method, call.arguments(), node);
                 if (args.isEmpty()) continue;
                 Object result = method.invoke(receiver, args.get());
                 if (result != null) return Optional.of(result);
@@ -302,10 +367,9 @@ public final class ChainReader {
         return Optional.empty();
     }
 
-    private Optional<Object[]> arguments(Method method, MethodInvocation call, SourceNode node) {
+    private Optional<Object[]> arguments(Executable method, List<?> written, SourceNode node) {
         Class<?>[] types = method.getParameterTypes();
         Type[] generic = method.getGenericParameterTypes();
-        List<?> written = call.arguments();
         Object[] args = new Object[types.length];
         int fixed = method.isVarArgs() ? types.length - 1 : types.length;
         for (int i = 0; i < fixed; i++) {
@@ -334,7 +398,7 @@ public final class ChainReader {
      * {@code declared} is the parameter's generic type.
      */
     private Optional<Object> argument(Class<?> type, Type declared, SourceNode node) {
-        Optional<Object> read = arguments.read(type, node);
+        Optional<Object> read = arguments.read(type, declared, node);
         if (read.isPresent() || !StandIns.can(type)) return read;
         // Only code the bot wrote for the interface: a literal 5 standing in for a Condition would win wait(Condition)
         // over wait(int).
@@ -363,7 +427,7 @@ public final class ChainReader {
 
             @Override
             public synchronized Optional<Object> get() {
-                if (read == null) read = arguments.read(returned, written);
+                if (read == null) read = arguments.read(returned, returned, written);
                 return read;
             }
         };

@@ -13,12 +13,14 @@ import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.ASTMatcher;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SimpleType;
 import org.eclipse.jdt.core.dom.FieldDeclaration;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
@@ -28,6 +30,8 @@ import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -104,7 +108,8 @@ public final class ChainWriter {
         if (written.isEmpty()) return Optional.empty();
         List<Piece> now = written.get();
         Expression top = parented(old.node());
-        List<Expression> was = olds(top, now.getFirst() instanceof Head);
+        List<Expression> was = olds(top, now.getFirst() instanceof Head || now.getFirst() instanceof Link first
+                && first.created());
         // The calls as made, before compacting: a value read and written back unchanged keeps a call the author
         // repeated or one equality does not see.
         Optional<List<Piece>> made = pieces(value, spelling, false);
@@ -126,8 +131,8 @@ public final class ChainWriter {
             switch (now.get(i)) {
                 case Head head -> rewrite.replace(was.get(i), JavaLevel.copy(ast, head.node()), null);
                 case Link link -> {
-                    MethodInvocation call = (MethodInvocation) was.get(i);
-                    List<?> had = call.arguments();
+                    Expression call = was.get(i);
+                    List<?> had = writtenArguments(call);
                     if (had.size() == link.arguments().size()) {
                         // As many arguments: only the ones that changed are replaced, the rest kept as written.
                         for (int a = 0; a < had.size(); a++) {
@@ -137,7 +142,8 @@ public final class ChainWriter {
                         }
                         continue;
                     }
-                    ListRewrite arguments = rewrite.getListRewrite(call, MethodInvocation.ARGUMENTS_PROPERTY);
+                    ListRewrite arguments = rewrite.getListRewrite(call, call instanceof ClassInstanceCreation
+                            ? ClassInstanceCreation.ARGUMENTS_PROPERTY : MethodInvocation.ARGUMENTS_PROPERTY);
                     for (Object argument : had) arguments.remove((ASTNode) argument, null);
                     for (Expression argument : link.arguments()) arguments.insertLast(JavaLevel.copy(ast, argument), null);
                 }
@@ -172,11 +178,12 @@ public final class ChainWriter {
     private record Head(Expression node) implements Piece {}
 
     /**
-     * {@code owner} is the class a static factory is written on; {@code null} for a link. {@code values} are the
-     * arguments as values, one per written argument, or none for a call held as its text.
+     * {@code owner} is the class a static factory is written on, or a constructor's class; {@code null} for a link.
+     * {@code values} are the arguments as values, one per written argument, or none for a call held as its text.
+     * {@code created}: a constructor, written {@code new Owner(…)}.
      */
-    private record Link(String name, List<Expression> arguments, List<Object> values, Class<?> owner)
-            implements Piece {}
+    private record Link(String name, List<Expression> arguments, List<Object> values, Class<?> owner,
+                        boolean created) implements Piece {}
 
     private static Optional<List<Piece>> pieces(Object value, Spelling spelling, boolean compacted) {
         Optional<List<Call>> calls = value == null ? Optional.empty() : Chains.of(value);
@@ -205,15 +212,21 @@ public final class ChainWriter {
             case Call.Opaque opaque -> SourceParser.expression(ast, opaque.source()) instanceof MethodInvocation read
                     && read.getExpression() == null
                     ? Optional.of(new Link(read.getName().getIdentifier(), copies(ast, read.arguments()), List.of(),
-                            null))
+                            null, false))
                     : Optional.empty();
             case Call.Invoked invoked when invoked.method().getName().equals("$named") ->
                     index == 0 && invoked.args().size() == 1 && invoked.args().getFirst() instanceof String name
                             ? Optional.ofNullable(SourceParser.expression(ast, name)).map(Head::new)
                             : Optional.empty();
+            case Call.Invoked invoked when invoked.method() instanceof Constructor<?> constructor ->
+                    index == 0 ? arguments(invoked, spelling, values).map(arguments -> new Link(
+                            constructor.getDeclaringClass().getSimpleName(), arguments,
+                            Collections.unmodifiableList(values), constructor.getDeclaringClass(), true))
+                            : Optional.empty();
             case Call.Invoked invoked -> arguments(invoked, spelling, values).map(arguments -> new Link(
                     invoked.method().getName(), arguments, Collections.unmodifiableList(values),
-                    Modifier.isStatic(invoked.method().getModifiers()) ? invoked.method().getDeclaringClass() : null));
+                    Modifier.isStatic(invoked.method().getModifiers()) ? invoked.method().getDeclaringClass() : null,
+                    false));
         };
     }
 
@@ -228,7 +241,7 @@ public final class ChainWriter {
      * argument's value is added to {@code values}.
      */
     private static Optional<List<Expression>> arguments(Call.Invoked call, Spelling spelling, List<Object> values) {
-        Method method = call.method();
+        Executable method = call.method();
         Type[] types = method.getGenericParameterTypes();
         Class<?>[] raw = method.getParameterTypes();
         if (types.length != call.args().size()) return Optional.empty();
@@ -270,6 +283,14 @@ public final class ChainWriter {
         for (Piece piece : pieces.subList(pieces.size() - count, pieces.size())) {
             switch (piece) {
                 case Head head -> at = JavaLevel.copy(ast, head.node());
+                case Link link when link.created() -> {
+                    ClassInstanceCreation created = ast.newClassInstanceCreation();
+                    created.setType(ast.newSimpleType(JavaLevel.copy(ast, spelling.name(link.owner()))));
+                    @SuppressWarnings("unchecked")
+                    List<Expression> arguments = created.arguments();
+                    for (Expression argument : link.arguments()) arguments.add(JavaLevel.copy(ast, argument));
+                    at = created;
+                }
                 case Link link -> {
                     MethodInvocation call = ast.newMethodInvocation();
                     if (at != null) {
@@ -350,7 +371,11 @@ public final class ChainWriter {
     /** Whether {@code old} stands where {@code now} is written: a reference for a reference, a call of its name. */
     private static boolean sameSlot(Expression old, Piece now) {
         return switch (now) {
-            case Head head -> !(old instanceof MethodInvocation);
+            case Head head -> !(old instanceof MethodInvocation) && !(old instanceof ClassInstanceCreation);
+            case Link link when link.created() -> old instanceof ClassInstanceCreation created
+                    && created.getType() instanceof SimpleType simple
+                    && (simple.getName() instanceof QualifiedName qualified ? qualified.getName()
+                            : (SimpleName) simple.getName()).getIdentifier().equals(link.owner().getSimpleName());
             case Link link -> old instanceof MethodInvocation call
                     && call.getName().getIdentifier().equals(link.name()) && sameOwner(call, link);
         };
@@ -384,7 +409,7 @@ public final class ChainWriter {
         return switch (now) {
             case Head head -> old.subtreeMatch(new ASTMatcher(), head.node());
             case Link link -> {
-                List<?> written = ((MethodInvocation) old).arguments();
+                List<?> written = writtenArguments(old);
                 if (written.size() != link.arguments().size()) yield false;
                 for (int i = 0; i < written.size(); i++) {
                     if (!sameArgument((Expression) written.get(i), link, i, text, spelling)) yield false;
@@ -392,6 +417,12 @@ public final class ChainWriter {
                 yield true;
             }
         };
+    }
+
+    /** The arguments of an old call or {@code new}. */
+    private static List<?> writtenArguments(Expression old) {
+        return old instanceof ClassInstanceCreation created ? created.arguments()
+                : ((MethodInvocation) old).arguments();
     }
 
     /**

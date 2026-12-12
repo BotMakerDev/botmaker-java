@@ -9,6 +9,7 @@ import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.chains.fixture.Act;
 import com.botmaker.java.grammar.chains.fixture.Label;
 import com.botmaker.java.grammar.chains.fixture.Mark;
+import com.botmaker.java.grammar.chains.fixture.Shot;
 import com.botmaker.java.grammar.chains.fixture.Tag;
 import com.botmaker.java.grammar.chains.fixture.TwoStep;
 import com.botmaker.plugin.api.value.PluginType;
@@ -73,6 +74,14 @@ class ChainReadTest {
         // One call per link, the varargs array as one argument.
         Call.Invoked serves = (Call.Invoked) Chains.of(act).orElseThrow().get(2);
         assertEquals(1, serves.args().size());
+    }
+
+    /** A list argument reads each element as its own type, so an element's links read too, not only its factory. */
+    @Test
+    void listOfLinkedValuesReads() {
+        Act act = read("Act.press(Tag.of(\"a\")).shows(List.of(new Shot(\"a.png\").frames(3)))");
+        assertEquals(List.of("press", "shows"), names(act));
+        assertEquals(List.of(new Shot("a.png").frames(3)), act.needs());
     }
 
     @Test

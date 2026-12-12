@@ -11,6 +11,7 @@ import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.chains.fixture.Act;
 import com.botmaker.java.grammar.chains.fixture.Label;
 import com.botmaker.java.grammar.chains.fixture.Mark;
+import com.botmaker.java.grammar.chains.fixture.Shot;
 import com.botmaker.java.grammar.chains.fixture.Tag;
 import com.botmaker.java.grammar.chains.fixture.TwoStep;
 import com.botmaker.java.grammar.SourceParser;
@@ -151,10 +152,30 @@ class ChainWriteTest {
     }
 
     @Test
-    void newHasNoChain() {
-        Act built = new Act(Tag.of("a"), List.of(), null, null, null, List.of(), false, List.of());
+    void unrecordedHasNoChain() throws Exception {
+        Act built = unrecorded();
         assertEquals(Optional.empty(), EMPTY.rewrite(Act.class, built, old(LINK), BotNames.NONE));
         assertEquals(Optional.empty(), EMPTY.spell(Act.class, built));
+    }
+
+    @Test
+    void newOfAClassIsWrittenAsItsConstructor() {
+        // A woven site records a class's public constructor: written as built, nothing guessed.
+        Shot built = new Shot("a.png").frames(3);
+        assertEquals("new Shot(\"a.png\").frames(3)", EMPTY.spell(Shot.class, built).orElseThrow().source());
+    }
+
+    @Test
+    void recordCanonicalConstructorKeepsNoChain() {
+        // A record's canonical constructor records nothing: a copy says its calls by editing the original's.
+        Act copy = new Act(Tag.of("a"), List.of(), null, null, null, List.of(), false, List.of());
+        assertEquals(Optional.empty(), EMPTY.spell(Act.class, copy));
+    }
+
+    /** An Act built by reflection, at no woven site: it keeps no calls. */
+    private static Act unrecorded() throws Exception {
+        return (Act) Act.class.getConstructors()[0].newInstance(Tag.of("a"), List.of(), null, null, null, List.of(),
+                false, List.of());
     }
 
     @Test
@@ -198,8 +219,8 @@ class ChainWriteTest {
     }
 
     @Test
-    void refusesChainless() {
-        Act built = new Act(Tag.of("a"), List.of(), null, null, null, List.of(), false, List.of());
+    void refusesChainless() throws Exception {
+        Act built = unrecorded();
         assertEquals(Optional.of("Act has no calls: build it by Act.press(…) and its links."),
                 ChainWriter.chainless(built));
         assertEquals(Optional.empty(), ChainWriter.chainless(Act.press(Tag.of("a"))));
@@ -260,6 +281,38 @@ class ChainWriteTest {
         JavaValue written = EMPTY.rewrite(Act.class, read(LINK).needs(Mark.of("x")), old(LINK), BotNames.NONE)
                 .orElseThrow();
         assertTrue(written.imports().contains(Mark.class.getCanonicalName()), written.imports().toString());
+    }
+
+    @Test
+    void constructorHeadEditedAtItsLink() {
+        String source = """
+                new Shot("a.png")
+                        // cut from the shop
+                        .frames(3)""";
+        Shot read = (Shot) EMPTY.read(Shot.class, old(source)).orElseThrow();
+        assertEquals(new Shot("a.png").frames(3), read);
+        assertEquals("""
+                new Shot("a.png")
+                        // cut from the shop
+                        .frames(4)""",
+                EMPTY.rewrite(Shot.class, read.frames(4), old(source), BotNames.NONE).orElseThrow().source());
+        assertEquals(source, EMPTY.rewrite(Shot.class, read, old(source), BotNames.NONE).orElseThrow().source());
+    }
+
+    @Test
+    void constructedValueWrittenWhole() {
+        // Built here, outside Shot: the woven construction site recorded it.
+        assertEquals("new Shot(\"b.png\").frames(2)",
+                EMPTY.spell(Shot.class, new Shot("b.png").frames(2)).orElseThrow().source());
+        assertEquals("new Shot(\"c.png\")", EMPTY.spell(Shot.class, new Shot("c.png")).orElseThrow().source());
+    }
+
+    @Test
+    void constructorArgumentEditedInPlace() {
+        String source = "new Shot(\"a.png\") /* kept */ .frames(3)";
+        assertEquals("new Shot(\"z.png\") /* kept */ .frames(3)",
+                EMPTY.rewrite(Shot.class, new Shot("z.png").frames(3), old(source), BotNames.NONE).orElseThrow()
+                        .source());
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------
