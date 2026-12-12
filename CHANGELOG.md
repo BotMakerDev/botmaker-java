@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A stand-in from a plugin's copy of this module is one** (2026-12-12, plan `2026-12-11-press-first-of.md`
+  phase 3): a plugin's loader holds its own `StandIns`, so the SDK's `SignIn::twoStepWays` was no stand-in to the
+  host's copy and the whole chain fell back to its declared factory; `StandIns.source` and equality now know a
+  stand-in of either copy. `Alike.same` compares a value a plugin built with the one read back part by part, a
+  stand-in enum by its class's simple name.
 - **`EnumStandIns`** (2026-12-12, plan `2026-12-11-press-first-of.md` phase 2): a constant of the bot's own enum,
   which a host cannot load, stood in for by a class made from the enum's binary name and constant names
   (`java.lang.classfile`, one class per declaration, over the platform loader). A plugin's value holding one

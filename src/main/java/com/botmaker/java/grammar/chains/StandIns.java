@@ -42,7 +42,17 @@ public final class StandIns {
 
     /** The text {@code value} stands in for, when it is a stand-in. */
     public static Optional<String> source(Object value) {
-        return held(value).map(Held::source);
+        Optional<String> own = held(value).map(Held::source);
+        if (own.isPresent() || value == null || !Proxy.isProxyClass(value.getClass())) return own;
+        // A stand-in another copy of this class made (2026-12-12): a plugin's loader holds its own botmaker-java, so the
+        // SDK's Running::twoStepWays was no stand-in to the host's copy, and edit_plan's firstOf was written without
+        // its chain. Its handler answers toString with its text.
+        if (!Proxy.getInvocationHandler(value).getClass().getName().equals(Held.class.getName())) return Optional.empty();
+        try {
+            return Optional.ofNullable(value.toString());
+        } catch (RuntimeException foreign) {
+            return Optional.empty();
+        }
     }
 
     private static Optional<Held> held(Object value) {
@@ -62,7 +72,7 @@ public final class StandIns {
             return switch (name) {
                 case "toString/0" -> source;
                 case "hashCode/0" -> source.hashCode();
-                case "equals/1" -> held(args[0]).filter(other -> other.source.equals(source)).isPresent();
+                case "equals/1" -> StandIns.source(args[0]).filter(source::equals).isPresent();
                 default -> {
                     if (answer != null && method.getParameterCount() == 0 && Modifier.isAbstract(method.getModifiers())) {
                         yield answer.get();
