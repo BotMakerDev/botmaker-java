@@ -3,6 +3,8 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.java.grammar.chains.ChainReader;
+import com.botmaker.java.grammar.chains.ChainSlots;
 import com.botmaker.java.grammar.chains.ChainWriter;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
@@ -379,6 +381,26 @@ public final class ValueGrammar {
     /** {@link #partsOfInitializer(Type, String)} over an expression already parsed. */
     public Optional<List<Part>> partsOfInitializer(Type type, SourceNode node) {
         return reader.parts(type, node);
+    }
+
+    /**
+     * A woven chain's initialiser taken apart one call at a time: a slot per call the bot wrote, named by its method,
+     * its arguments typed by the method's parameters, an opaque call a closed slot. Empty when {@code node} does not
+     * read as a {@code type} built by woven calls.
+     */
+    public Optional<List<ChainSlots.Slot>> callsOfInitializer(Class<?> type, SourceNode node) {
+        return callsOfInitializer(type, node, BotNames.NONE);
+    }
+
+    /** {@link #callsOfInitializer(Class, SourceNode)}, reading the bot's own {@code names} in its arguments. */
+    public Optional<List<ChainSlots.Slot>> callsOfInitializer(Class<?> type, SourceNode node, BotNames names) {
+        if (!ChainReader.chainType(type)) return Optional.empty();
+        return read(type, node, names).flatMap(value -> ChainSlots.of(value, node));
+    }
+
+    /** The links a value of {@code type} may take next, one per overload: the "+ add" of its chain. */
+    public static List<ChainSlots.Link> links(Class<?> type) {
+        return ChainSlots.links(type);
     }
 
     /**

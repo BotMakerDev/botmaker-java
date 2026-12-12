@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A chain's slots and "+ add" from its links** (2026-12-12, plan `2026-12-11-recorded-chains.md` phase 6):
+  `ValueGrammar.callsOfInitializer(type, node)` takes a woven chain apart one call at a time
+  (`grammar.chains.ChainSlots.Slot`): a slot per call the bot wrote, named by its method, each argument typed by the
+  method's parameter (a varargs element by its component), an opaque call a closed slot kept as its text; a chain on
+  a bot's constant starts at its first link. `ValueGrammar.links(type)` lists the links a value may take next, one
+  entry per overload labelled by its parameter types (`needs(Mark…)`, `needs(Condition…)`); factories and accessors
+  are not offered.
+
 - **Chains read and written for every SDK shape** (2026-12-12, plan `2026-12-11-recorded-chains.md` phase 5):
   `StandIns` stand in for every lambda and method reference a chain holds, so a plugin keeps no holder of its own
   (the SDK's `NamedCondition`, `NamedParameter`, `NamedComponent`, `NamedMethod` went); two stand-ins of one text are

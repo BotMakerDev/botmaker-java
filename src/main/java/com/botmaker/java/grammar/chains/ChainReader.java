@@ -213,7 +213,13 @@ public final class ChainReader {
         return narrowestFirst(found);
     }
 
-    private static List<Method> publicMethods(Class<?> type) {
+    /** Whether the plugin's build wove {@code method}: its body moved to {@code name$link}. */
+    static boolean woven(Method method) {
+        return !method.isBridge() && !method.isSynthetic() && !method.getName().contains("$")
+                && WOVEN.get(method.getDeclaringClass()).contains(key(method.getName(), method.getParameterTypes()));
+    }
+
+    static List<Method> publicMethods(Class<?> type) {
         try {
             return List.of(type.getMethods());
         } catch (LinkageError | SecurityException e) {
@@ -227,11 +233,11 @@ public final class ChainReader {
      * {@code getClass()} or any JDK method through a chain.
      */
     private static boolean callable(Method method, MethodInvocation call) {
-        if (method.isBridge() || method.isSynthetic() || method.getName().contains("$")
-                || !method.getName().equals(call.getName().getIdentifier())
-                || !WOVEN.get(method.getDeclaringClass()).contains(key(method.getName(), method.getParameterTypes()))) {
-            return false;
-        }
+        return method.getName().equals(call.getName().getIdentifier()) && woven(method) && fits(method, call);
+    }
+
+    /** Whether {@code call}'s argument count fits {@code method}'s parameters. */
+    static boolean fits(Method method, MethodInvocation call) {
         int written = call.arguments().size();
         int declared = method.getParameterCount();
         return method.isVarArgs() ? written >= declared - 1 : written == declared;
@@ -394,7 +400,8 @@ public final class ChainReader {
     }
 
     /** {@code check(Facts::x)}: the call as the bot wrote it, without the receiver it is made on. */
-    private static String opaqueSource(MethodInvocation call, SourceNode node) {
+    /** {@code call} as written without its receiver: {@code check(Facts::x)}. */
+    static String opaqueSource(MethodInvocation call, SourceNode node) {
         if (node.text() != null) {
             int start = call.getName().getStartPosition();
             return node.text().substring(start, call.getStartPosition() + call.getLength());
@@ -404,7 +411,7 @@ public final class ChainReader {
         return whole.startsWith(receiver) ? whole.substring(receiver.length()) : whole;
     }
 
-    private static Expression unwrap(Expression expression) {
+    static Expression unwrap(Expression expression) {
         Expression out = expression;
         while (out instanceof ParenthesizedExpression parenthesized) out = parenthesized.getExpression();
         return out;
