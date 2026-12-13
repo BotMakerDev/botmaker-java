@@ -1,0 +1,308 @@
+// SPDX-FileCopyrightText: 2026 LiQiyeDev
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package com.botmaker.java.grammar.expr;
+
+import com.botmaker.plugin.api.value.Expr;
+import com.botmaker.plugin.api.value.Ref;
+import org.eclipse.jdt.core.dom.Expression;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+/**
+ * The host's {@link Expr} (spec {@code 2026-12-13-plugin-expressions-design.md} § 5.3): a value as the bot wrote it,
+ * one of the sealed {@link Part parts}. Immutable: every edit answers a new one, sharing what it did not change, so an
+ * argument read off the bot keeps the tree it was read from and is written back as it was.
+ *
+ * <p>A part the bot wrote ({@link Constant}, {@link Parameter}, {@link MethodRef}, {@link Kept}) holds its node and a
+ * reading of its value, made when first asked; a {@link Chain} is evaluated by invoking its steps, in the plugin's own
+ * class loader, when {@link #value()} is asked.
+ */
+public final class HostExpr<T> implements Expr<T> {
+
+    /** What an expression is. */
+    public sealed interface Part permits Chain, Constant, Parameter, MethodRef, Plain, Kept {}
+
+    /**
+     * Calls one after another. {@code base} is what the first step is made on when it is no factory
+     * ({@code Screens.HOME.tap.then(…)}), else {@code null} and the first step is a static factory or a constructor.
+     */
+    public record Chain(HostExpr<?> base, List<Step> steps) implements Part {
+        public Chain {
+            steps = List.copyOf(steps);
+        }
+    }
+
+    /** One call: its method or constructor and its arguments as written, a varargs method's elements one by one. */
+    public record Step(Executable method, List<HostExpr<?>> args) {
+        public Step {
+            args = List.copyOf(args);
+        }
+    }
+
+    /** One of the bot's constants: {@code Pictures.OK}. */
+    public record Constant(String label, Expression node) implements Part {}
+
+    /** One of the bot's parameters or facts: {@code Farm::name}, labelled {@code Farm › name}. */
+    public record Parameter(String label, Expression node) implements Part {}
+
+    /** A method reference that is no parameter: {@code Facts::x}. */
+    public record MethodRef(String label, Expression node) implements Part {}
+
+    /** A value the grammar reads and writes: a literal, an enum constant, a declared value. */
+    public record Plain(Object value) implements Part {}
+
+    /** What the host keeps as written and never builds: {@code base * 2}, a lambda. */
+    public record Kept(String label, Expression node) implements Part {}
+
+    private final Class<T> type;
+    private final Part part;
+    private final Supplier<Optional<Object>> reading;
+    private volatile Optional<Object> read;
+
+    private HostExpr(Class<T> type, Part part, Supplier<Optional<Object>> reading) {
+        this.type = Objects.requireNonNull(type, "type");
+        this.part = Objects.requireNonNull(part, "part");
+        this.reading = reading;
+    }
+
+    /** A plain value of {@code type}. */
+    public static <T> HostExpr<T> plain(Class<T> type, Object value) {
+        return new HostExpr<>(type, new Plain(value), null);
+    }
+
+    /**
+     * A part the bot wrote, {@code reading} its value when first asked (empty when it has none here: a parameter's
+     * value is the run's).
+     */
+    public static <T> HostExpr<T> written(Class<T> type, Part part, Supplier<Optional<Object>> reading) {
+        if (part instanceof Plain || part instanceof Chain)
+            throw new IllegalArgumentException("A plain value or a chain is no written part: " + part);
+        return new HostExpr<>(type, part, reading);
+    }
+
+    /** A chain of {@code type}. */
+    public static <T> HostExpr<T> chain(Class<T> type, HostExpr<?> base, List<Step> steps) {
+        return new HostExpr<>(type, new Chain(base, steps), null);
+    }
+
+    /** A call of a static factory or a constructor, its arguments already checked: what {@code Expr.call} builds. */
+    @SuppressWarnings("unchecked")
+    public static <T> HostExpr<T> call(Executable factory, List<? extends Expr<?>> args) {
+        Class<T> type = (Class<T>) (factory instanceof Method method ? method.getReturnType()
+                : factory.getDeclaringClass());
+        return chain(type, null, List.of(new Step(factory, adopt(args))));
+    }
+
+    /** {@code expr} as the host's own: a plugin's {@code Expr} that is not, by its value. */
+    public static HostExpr<?> adopt(Expr<?> expr) {
+        if (expr instanceof HostExpr<?> host) return host;
+        return plain(expr.type(), expr.value());
+    }
+
+    private static List<HostExpr<?>> adopt(List<? extends Expr<?>> args) {
+        List<HostExpr<?>> out = new ArrayList<>(args.size());
+        for (Expr<?> arg : args) out.add(adopt(arg));
+        return out;
+    }
+
+    public Part part() {
+        return part;
+    }
+
+    /** This chain's steps, a factory first when it has no base; none when it is no chain. */
+    public List<Step> steps() {
+        return part instanceof Chain chain ? chain.steps() : List.of();
+    }
+
+    // ---- reading ------------------------------------------------------------------------------------------
+
+    @Override
+    public Class<T> type() {
+        return type;
+    }
+
+    @Override
+    public Optional<String> label() {
+        return switch (part) {
+            case Constant constant -> Optional.of(constant.label());
+            case Parameter parameter -> Optional.of(parameter.label());
+            case MethodRef reference -> Optional.of(reference.label());
+            case Kept kept -> Optional.of(kept.label());
+            case Plain ignored -> Optional.empty();
+            case Chain ignored -> Optional.empty();
+        };
+    }
+
+    @Override
+    public boolean kept() {
+        return part instanceof Kept;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public T value() {
+        return (T) evaluate();
+    }
+
+    private Object evaluate() {
+        return switch (part) {
+            case Plain plain -> plain.value();
+            case Chain chain -> run(chain);
+            default -> {
+                Optional<Object> known = read;
+                if (known == null) {
+                    known = reading == null ? Optional.empty() : reading.get();
+                    read = known;
+                }
+                yield known.orElseThrow(() -> new Unreadable(label().orElse("This part") + " has no value here",
+                        null));
+            }
+        };
+    }
+
+    private static Object run(Chain chain) {
+        Object at = chain.base() == null ? null : chain.base().evaluate();
+        for (Step step : chain.steps()) {
+            Executable method = step.method();
+            Object[] values = values(step);
+            try {
+                at = method instanceof Constructor<?> constructor ? constructor.newInstance(values)
+                        : ((Method) method).invoke(at, values);
+            } catch (InvocationTargetException thrown) {
+                throw new Unreadable(name(method) + " threw " + thrown.getCause(), thrown.getCause());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
+                if (failed instanceof Unreadable unreadable) throw unreadable;
+                throw new Unreadable(name(method) + " could not run: " + failed, failed);
+            }
+        }
+        return at;
+    }
+
+    /** A step's arguments as its method takes them: a varargs method's elements gathered into one array. */
+    private static Object[] values(Step step) {
+        Executable method = step.method();
+        Class<?>[] parameters = method.getParameterTypes();
+        List<HostExpr<?>> args = step.args();
+        if (!method.isVarArgs()) return args.stream().map(HostExpr::evaluate).toArray();
+        int fixed = parameters.length - 1;
+        Object[] out = new Object[parameters.length];
+        for (int i = 0; i < fixed; i++) out[i] = args.get(i).evaluate();
+        if (args.size() == parameters.length && parameters[fixed].isAssignableFrom(args.get(fixed).type())) {
+            out[fixed] = args.get(fixed).evaluate();
+            return out;
+        }
+        Object spread = Array.newInstance(parameters[fixed].getComponentType(), args.size() - fixed);
+        for (int i = fixed; i < args.size(); i++) Array.set(spread, i - fixed, args.get(i).evaluate());
+        out[fixed] = spread;
+        return out;
+    }
+
+    private static String name(Executable method) {
+        return method.getDeclaringClass().getSimpleName() + "." + (method instanceof Constructor<?> ? "new"
+                : method.getName());
+    }
+
+    // ---- editing --------------------------------------------------------------------------------------------
+
+    @Override
+    public boolean has(Ref call) {
+        Method target = Ref.step(call, type);
+        return steps().stream().anyMatch(step -> same(step.method(), target));
+    }
+
+    @Override
+    public List<Expr<?>> args(Ref call) {
+        Method target = Ref.step(call, type);
+        return steps().stream().filter(step -> same(step.method(), target)).findFirst()
+                .<List<Expr<?>>>map(step -> List.copyOf(step.args())).orElse(List.of());
+    }
+
+    @Override
+    public Expr<T> add(Ref call, List<? extends Expr<?>> args) {
+        Method target = Ref.step(call, type);
+        Ref.check(target, args);
+        List<Step> steps = new ArrayList<>(steps());
+        steps.add(new Step(target, adopt(args)));
+        return withSteps(steps);
+    }
+
+    @Override
+    public Expr<T> set(Ref call, List<? extends Expr<?>> args) {
+        Method target = Ref.step(call, type);
+        Ref.check(target, args);
+        if (steps().stream().noneMatch(step -> same(step.method(), target))) return add(call, args);
+        // The first such call, the one args reads; a second the bot wrote stays as it is.
+        List<Step> steps = new ArrayList<>(steps());
+        for (int i = 0; i < steps.size(); i++) {
+            if (!same(steps.get(i).method(), target)) continue;
+            steps.set(i, new Step(steps.get(i).method(), adopt(args)));
+            break;
+        }
+        return withSteps(steps);
+    }
+
+    @Override
+    public Expr<T> remove(Ref call) {
+        Method target = Ref.step(call, type);
+        if (steps().stream().noneMatch(step -> same(step.method(), target))) return this;
+        return withSteps(steps().stream().filter(step -> !same(step.method(), target)).toList());
+    }
+
+    /** This expression with {@code steps}: a part that is no chain becomes the base they are made on. */
+    private HostExpr<T> withSteps(List<Step> steps) {
+        HostExpr<?> base = part instanceof Chain chain ? chain.base() : this;
+        return chain(type, base, steps);
+    }
+
+    /**
+     * One method by its name, parameters and being static or not, whichever class reflection found it on: a static
+     * factory {@code first()} is no step {@code first()}.
+     */
+    static boolean same(Executable a, Executable b) {
+        return a.getName().equals(b.getName()) && a.getClass() == b.getClass()
+                && Modifier.isStatic(a.getModifiers()) == Modifier.isStatic(b.getModifiers())
+                && Arrays.equals(a.getParameterTypes(), b.getParameterTypes());
+    }
+
+    // ---- identity -------------------------------------------------------------------------------------------
+
+    /** Equal when written alike: a part the bot wrote by its kind and text, a chain by its steps, a plain value by it. */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof HostExpr<?> that && type == that.type && key(part).equals(key(that.part));
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(type, key(part));
+    }
+
+    /** A part with its nodes as their text, since a JDT node is equal only to itself. */
+    private static Object key(Part part) {
+        return switch (part) {
+            case Constant constant -> List.of(Constant.class, constant.node().toString());
+            case Parameter parameter -> List.of(Parameter.class, parameter.node().toString());
+            case MethodRef reference -> List.of(MethodRef.class, reference.node().toString());
+            case Kept kept -> List.of(Kept.class, kept.node().toString());
+            case Plain plain -> part;
+            case Chain chain -> chain;
+        };
+    }
+
+    @Override
+    public String toString() {
+        return type.getSimpleName() + " " + part;
+    }
+}

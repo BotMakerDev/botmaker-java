@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 LiQiyeDev
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package com.botmaker.java.grammar.expr;
+
+import com.botmaker.java.grammar.expr.fixture.Do;
+import com.botmaker.plugin.api.value.Expr;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static com.botmaker.java.grammar.expr.ExprTesting.BETWEEN;
+import static com.botmaker.java.grammar.expr.ExprTesting.OK;
+import static com.botmaker.java.grammar.expr.ExprTesting.SERVES;
+import static com.botmaker.java.grammar.expr.ExprTesting.SIGNED_IN;
+import static com.botmaker.java.grammar.expr.ExprTesting.read;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The bot's expression read as an {@code Expr}, nothing in the plugin recording. */
+class ExprReadTest {
+
+    @Test
+    void chainOfThree() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).serves(Goals.SIGNED_IN).first()", Do.class);
+
+        assertEquals(3, ((HostExpr<Do>) expr).steps().size());
+        assertTrue(expr.has(Do::first));
+        assertFalse(expr.has(Do::last));
+        List<Expr<?>> goals = expr.args(SERVES);
+        assertEquals(1, goals.size());
+        assertEquals(Optional.of("Goals.SIGNED_IN"), goals.getFirst().label());
+        assertEquals(Do.Goal.class, goals.getFirst().type());
+
+        Do value = expr.value();
+        assertEquals(OK, value.picture());
+        assertEquals(List.of(SIGNED_IN), value.goals());
+        assertEquals("first", value.order());
+    }
+
+    @Test
+    void parameterReference() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).says(Farm::name)", Do.class);
+
+        Expr<Do.Text> says = expr.arg(Do::says).orElseThrow();
+        assertEquals(Optional.of("Farm › name"), says.label());
+        assertInstanceOf(HostExpr.Parameter.class, ((HostExpr<?>) says).part());
+        assertFalse(says.kept());
+    }
+
+    @Test
+    void methodReference() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).check(Facts::x)", Do.class);
+
+        Expr<Do.Condition> check = expr.arg(Do::check).orElseThrow();
+        assertEquals(Optional.of("Facts::x"), check.label());
+        assertInstanceOf(HostExpr.MethodRef.class, ((HostExpr<?>) check).part());
+    }
+
+    @Test
+    void computedArgumentKept() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).between(base * 2, 5)", Do.class);
+
+        List<Expr<?>> args = expr.args(BETWEEN);
+        assertTrue(args.get(0).kept());
+        assertEquals(Optional.of("base * 2"), args.get(0).label());
+        assertEquals(5, args.get(1).value());
+        assertThrows(Expr.Unreadable.class, expr::value, "base has no value here, so neither has the chain");
+    }
+
+    @Test
+    void primitiveOverloadBeforeBoxing() {
+        assertEquals("int", read("Do.press(Pictures.OK).times(5)", Do.class).value().order());
+    }
+
+    @Test
+    void twoReadsOfOneTextEqual() {
+        String source = "Do.press(Pictures.OK).between(base * 2, 5)";
+        assertEquals(read(source, Do.class), read(source, Do.class));
+    }
+
+    @Test
+    void constantAlone() {
+        Expr<Do.Picture> expr = read("Pictures.OK", Do.Picture.class);
+
+        assertEquals(Optional.of("Pictures.OK"), expr.label());
+        assertEquals(OK, expr.value());
+        assertInstanceOf(HostExpr.Constant.class, ((HostExpr<?>) expr).part());
+    }
+
+    @Test
+    void callNamingNoMethodKeptWhole() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).nothing()", Do.class);
+
+        assertTrue(expr.kept());
+        assertEquals(Optional.of("Do.press(Pictures.OK).nothing()"), expr.label());
+    }
+}

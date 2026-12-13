@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 LiQiyeDev
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package com.botmaker.java.grammar.expr;
+
+import com.botmaker.java.grammar.JavaValue;
+import com.botmaker.java.grammar.expr.fixture.Do;
+import com.botmaker.plugin.api.value.Expr;
+import com.botmaker.plugin.api.value.Ref;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static com.botmaker.java.grammar.expr.ExprTesting.BETWEEN;
+import static com.botmaker.java.grammar.expr.ExprTesting.read;
+import static com.botmaker.java.grammar.expr.ExprTesting.write;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** An expression written back over the tree it was read from: only what changed is written. */
+class ExprWriteTest {
+
+    @Test
+    void unchangedWrittenAsItWas() {
+        String source = "Do.press( Pictures.OK ).first()";
+        assertEquals(source, write(read(source, Do.class), source).source());
+    }
+
+    @Test
+    void onlyTheChangedCallRewritten() {
+        String source = "Do.press(Pictures.OK).serves(Goals.SIGNED_IN).first()";
+        Expr<Do> edited = read(source, Do.class).remove(Do::first).add(Do::last);
+
+        assertEquals("Do.press(Pictures.OK).serves(Goals.SIGNED_IN).last()", write(edited, source).source());
+    }
+
+    /** Review focus 1: a comment between calls stays when the chain is edited at its tail. */
+    @Test
+    void commentKept() {
+        String source = """
+                Do.press(Pictures.OK)
+                        // the goal the bot cares about
+                        .serves(Goals.SIGNED_IN)
+                        .first()""";
+        Expr<Do> edited = read(source, Do.class).remove(Do::first).add(Do::last);
+
+        assertEquals(source.replace(".first()", ".last()"), write(edited, source).source());
+    }
+
+    /** Review focus 3: a kept part as an argument stays as written when another argument changes. */
+    @Test
+    void keptArgument() {
+        String source = "Do.press(Pictures.OK).between(base  *  2, 5)";
+        Expr<Do> read = read(source, Do.class);
+        Ref between = BETWEEN;
+        Expr<Do> edited = read.set(between, List.of(read.args(BETWEEN).get(0), Expr.of(7)));
+
+        assertEquals("Do.press(Pictures.OK).between(base  *  2, 7)", write(edited, source).source());
+    }
+
+    /** A base in parentheses keeps them: without, the call would bind to b alone. */
+    @Test
+    void parenthesizedBaseKept() {
+        String source = "(ready ? Screens.A : Screens.B).first()";
+        Expr<Do> edited = read(source, Do.class).remove(Do::first).add(Do::last);
+
+        assertEquals("(ready ? Screens.A : Screens.B).last()", write(edited, source).source());
+    }
+
+    @Test
+    void newExpressionWrittenWholeWithItsImports() {
+        Expr<Do.Picture> ok = read("Pictures.OK", Do.Picture.class);
+        Expr<Do> built = Expr.call(Do::press, ok).add(Do::first);
+
+        JavaValue written = write(built, null);
+        assertEquals("Do.press(Pictures.OK).first()", written.source());
+        assertTrue(written.imports().contains(Do.class.getCanonicalName()), written.imports().toString());
+    }
+}

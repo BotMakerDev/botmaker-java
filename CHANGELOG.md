@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A plugin's value read and written as an `Expr`** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 2):
+  `grammar.expr` reads the bot's expression with nothing invoked (`ExprReader`: a chain of calls each found by name,
+  count and the arguments that fit; a constant, a parameter or fact reference, a method reference, a plain value, or a
+  part kept as written) into `HostExpr`, whose edits answer new expressions; `ExprWriter` writes one whole or as an
+  edit of the tree it was read from, through `ChainWriter`'s rewrite, which now takes steps (`Piece`) rather than
+  recorded calls. `ValueGrammar.expression` and `write(Expr, SourceNode, BotNames)` are the entries; `ExprHost` is the
+  contract's `Expr.Host`, by `META-INF/services`. `BotNames.parameter` says which method reference is a parameter.
+- **A chain's last call replaced in place** (2026-12-13): `.first()` on its own line edited into `.last()` stays on
+  that line; before, it was rebuilt onto the line before. A longer changed tail is still rebuilt.
 - **A woven chain reads with no type asked** (2026-12-12): a bot's constant `Pictures.X = new ImageTemplate(…).at(…)`
   read nothing once declared links were removed, so every `Button.of(Pictures.X)` read as `of(Caption)` holding
   nothing and the host's map showed no picture, marker or look. The chain's head now names the woven type its links

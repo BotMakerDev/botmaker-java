@@ -6,7 +6,10 @@ package com.botmaker.java.grammar;
 import com.botmaker.java.grammar.chains.ChainReader;
 import com.botmaker.java.grammar.chains.ChainSlots;
 import com.botmaker.java.grammar.chains.ChainWriter;
+import com.botmaker.java.grammar.expr.ExprReader;
+import com.botmaker.java.grammar.expr.ExprWriter;
 import com.botmaker.plugin.api.value.ComponentType;
+import com.botmaker.plugin.api.value.Expr;
 import com.botmaker.plugin.api.value.PluginType;
 
 import java.lang.reflect.Type;
@@ -541,6 +544,29 @@ public final class ValueGrammar {
             if (edited.isPresent()) return edited;
         }
         return write(type, value, names);
+    }
+
+    /**
+     * {@code node} read as the {@link Expr} a plugin edits (2026-12-13, spec
+     * {@code 2026-12-13-plugin-expressions-design.md}): calls, the bot's constants and parameters, plain values and
+     * parts kept as written; empty with no node.
+     */
+    public <T> Optional<Expr<T>> expression(Class<T> type, SourceNode node, BotNames names) {
+        return ExprReader.read(node, type, this, names);
+    }
+
+    /**
+     * {@code expr} written with every type by its simple name and the imports that makes necessary: as an edit of
+     * {@code old}, the tree it was read from, so only what the plugin changed is written; whole when there is no old
+     * tree or it is no edit of it. Empty when a part cannot be written.
+     */
+    public Optional<JavaValue> write(Expr<?> expr, SourceNode old, BotNames names) {
+        ValueWriter.Names spelled = new ValueWriter.Names(false, names);
+        ChainWriter.Spelling spelling = writer.spelling(spelled);
+        Optional<JavaValue> edited = ExprWriter.rewrite(expr, old, spelling).flatMap(SourceNode::parse)
+                .map(spelled::kept);
+        if (edited.isPresent()) return edited;
+        return ExprWriter.whole(expr, spelling).map(spelled::value);
     }
 
     /**

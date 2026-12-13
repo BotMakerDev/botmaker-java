@@ -3,6 +3,7 @@
 
 package com.botmaker.java.grammar;
 
+import org.eclipse.jdt.core.dom.MethodReference;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.TypeLiteral;
 
@@ -30,6 +31,14 @@ public interface BotNames {
     /** The value a class literal of one of the bot's managed enums stands for; empty otherwise. */
     default Optional<Object> type(TypeLiteral written) {
         return Optional.empty();
+    }
+
+    /**
+     * Whether {@code written} names one of the bot's parameters or facts ({@code Farm::name}, {@code Progress::gold}),
+     * which a plugin's expression shows as a parameter rather than a method reference.
+     */
+    default boolean parameter(MethodReference written) {
+        return false;
     }
 
     /** {@code value} as the bot's constant or class literal that holds it, with its import; empty for none. */

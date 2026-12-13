@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 LiQiyeDev
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+package com.botmaker.java.grammar.expr;
+
+import com.botmaker.java.grammar.BotNames;
+import com.botmaker.java.grammar.JavaNames;
+import com.botmaker.java.grammar.SourceNames;
+import com.botmaker.java.grammar.SourceNode;
+import com.botmaker.java.grammar.ValueGrammar;
+import com.botmaker.java.grammar.chains.StandIns;
+import com.botmaker.java.grammar.expr.HostExpr.Constant;
+import com.botmaker.java.grammar.expr.HostExpr.Kept;
+import com.botmaker.java.grammar.expr.HostExpr.MethodRef;
+import com.botmaker.java.grammar.expr.HostExpr.Parameter;
+import com.botmaker.java.grammar.expr.HostExpr.Step;
+import com.botmaker.plugin.api.value.Expr;
+import com.botmaker.plugin.api.value.PluginType;
+import org.eclipse.jdt.core.dom.ClassInstanceCreation;
+import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.ExpressionMethodReference;
+import org.eclipse.jdt.core.dom.LambdaExpression;
+import org.eclipse.jdt.core.dom.MethodInvocation;
+import org.eclipse.jdt.core.dom.MethodReference;
+import org.eclipse.jdt.core.dom.Name;
+import org.eclipse.jdt.core.dom.NullLiteral;
+import org.eclipse.jdt.core.dom.ParenthesizedExpression;
+import org.eclipse.jdt.core.dom.QualifiedName;
+import org.eclipse.jdt.core.dom.QualifiedType;
+import org.eclipse.jdt.core.dom.SimpleName;
+import org.eclipse.jdt.core.dom.SimpleType;
+import org.eclipse.jdt.core.dom.TypeMethodReference;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * The bot's expression read as an {@link Expr} (spec {@code 2026-12-13-plugin-expressions-design.md} § 5.3), with
+ * nothing invoked: a chain (a static factory, a constructor or a reference, then calls, each found by its name, its
+ * argument count and the arguments that fit), a constant of the bot, a parameter or fact reference, a method
+ * reference, a plain value the grammar reads, or a part kept as written. Every node reads as one of them, so reading
+ * never fails; a call that names no public method of the chain's type keeps the whole chain as written.
+ */
+public final class ExprReader {
+
+    private final ValueGrammar grammar;
+    private final BotNames names;
+    private final List<Class<?>> owners;
+
+    private ExprReader(ValueGrammar grammar, BotNames names) {
+        this.grammar = grammar;
+        this.names = names == null ? BotNames.NONE : names;
+        List<Class<?>> declared = new ArrayList<>();
+        for (PluginType<?> type : grammar.types()) {
+            try {
+                declared.add(type.type());
+            } catch (RuntimeException | LinkageError unloadable) {
+                // A declared type its plugin cannot load is no factory's owner.
+            }
+        }
+        this.owners = List.copyOf(declared);
+    }
+
+    /** {@code node} read as a {@code type}; empty with no node. */
+    public static <T> Optional<Expr<T>> read(SourceNode node, Class<T> type, ValueGrammar grammar) {
+        return read(node, type, grammar, BotNames.NONE);
+    }
+
+    /** {@link #read(SourceNode, Class, ValueGrammar)}, knowing the bot's own constants and parameters. */
+    public static <T> Optional<Expr<T>> read(SourceNode node, Class<T> type, ValueGrammar grammar, BotNames names) {
+        if (node == null || node.node() == null || type == null) return Optional.empty();
+        return Optional.of(new ExprReader(grammar, names).part(type, type, node));
+    }
+
+    private <T> HostExpr<T> part(Class<T> type, Type declared, SourceNode node) {
+        Expression written = unwrap(node.node());
+        // A written part keeps its node as written, parentheses and all; its label is what they hold.
+        Expression raw = node.node();
+        String source = node.child(written).source();
+        switch (written) {
+            case MethodReference reference -> {
+                Supplier<Optional<Object>> standIn = () -> StandIns.can(type)
+                        ? Optional.of(StandIns.of(type, source)) : Optional.empty();
+                return names.parameter(reference)
+                        ? HostExpr.written(type, new Parameter(parameterLabel(reference, source), raw), standIn)
+                        : HostExpr.written(type, new MethodRef(source, raw), standIn);
+            }
+            case LambdaExpression ignored -> {
+                return kept(type, declared, node, source);
+            }
+            case NullLiteral ignored -> {
+                return kept(type, declared, node, source);
+            }
+            case MethodInvocation ignored when chained(type) -> {
+                Optional<HostExpr<T>> chain = chain(type, node);
+                if (chain.isPresent()) return chain.get();
+            }
+            case ClassInstanceCreation ignored when chained(type) -> {
+                Optional<HostExpr<T>> chain = chain(type, node);
+                if (chain.isPresent()) return chain.get();
+            }
+            case Name name when !enumConstant(type, name) -> {
+                return HostExpr.written(type, new Constant(source, raw), () -> constant(name, declared, node));
+            }
+            default -> {
+            }
+        }
+        Optional<Object> plain = read(declared, node);
+        if (plain.isPresent()) return HostExpr.plain(type, plain.get());
+        if (written instanceof MethodInvocation || written instanceof ClassInstanceCreation) {
+            Optional<HostExpr<T>> chain = chain(type, node);
+            if (chain.isPresent()) return chain.get();
+        }
+        return kept(type, declared, node, source);
+    }
+
+    private <T> HostExpr<T> kept(Class<T> type, Type declared, SourceNode node, String source) {
+        return HostExpr.written(type, new Kept(source, node.node()), () -> read(declared, node)
+                .or(() -> StandIns.can(type) ? Optional.of(StandIns.of(type, source)) : Optional.empty()));
+    }
+
+    private Optional<Object> constant(Name name, Type declared, SourceNode node) {
+        if (name instanceof QualifiedName qualified) {
+            Optional<Object> named = quietly(() -> names.named(qualified));
+            if (named.isPresent()) return named;
+        }
+        return read(declared, node);
+    }
+
+    private Optional<Object> read(Type declared, SourceNode node) {
+        return quietly(() -> grammar.read(declared, node, names));
+    }
+
+    private static Optional<Object> quietly(Supplier<Optional<Object>> read) {
+        try {
+            return read.get();
+        } catch (RuntimeException | LinkageError unread) {
+            return Optional.empty();
+        }
+    }
+
+    /** {@code Farm › name}: the class and the member a reference names. */
+    private static String parameterLabel(MethodReference reference, String source) {
+        return switch (reference) {
+            case ExpressionMethodReference named when named.getExpression() instanceof Name owner ->
+                    simple(owner) + " › " + named.getName().getIdentifier();
+            case TypeMethodReference typed -> typed.getType() + " › " + typed.getName().getIdentifier();
+            default -> source;
+        };
+    }
+
+    private static String simple(Name name) {
+        return name instanceof QualifiedName qualified ? qualified.getName().getIdentifier()
+                : ((SimpleName) name).getIdentifier();
+    }
+
+    private static boolean enumConstant(Class<?> type, Name name) {
+        if (!type.isEnum() || type.getEnumConstants() == null) return false;
+        String last = simple(name);
+        for (Object constant : type.getEnumConstants()) if (((Enum<?>) constant).name().equals(last)) return true;
+        return false;
+    }
+
+    /** Whether {@code type} has a step: a public method of it answering it. */
+    static boolean chained(Class<?> type) {
+        if (type == null || type.isPrimitive() || type.isArray() || type == Object.class) return false;
+        for (Method method : publicMethods(type)) {
+            if (!Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
+                    && !method.isSynthetic() && !method.isBridge() && type.isAssignableFrom(method.getReturnType()))
+                return true;
+        }
+        return false;
+    }
+
+    // ---- chains -------------------------------------------------------------------------------------------
+
+    /** {@code node} read as calls one after another, ending in a {@code type}; empty when a call names no method. */
+    private <T> Optional<HostExpr<T>> chain(Class<T> type, SourceNode node) {
+        Expression top = unwrap(node.node());
+        List<MethodInvocation> calls = new ArrayList<>();
+        Expression innermost = top;
+        Expression receiver = top;
+        while (innermost instanceof MethodInvocation call) {
+            calls.addFirst(call);
+            receiver = call.getExpression();
+            innermost = unwrap(receiver);
+        }
+        List<Step> steps = new ArrayList<>();
+        HostExpr<?> base = null;
+        Class<?> at;
+        if (innermost instanceof ClassInstanceCreation created) {
+            Optional<Step> step = construct(type, created, node);
+            if (step.isEmpty()) return Optional.empty();
+            steps.add(step.get());
+            at = step.get().method().getDeclaringClass();
+        } else {
+            if (calls.isEmpty()) return Optional.empty();
+            MethodInvocation first = calls.getFirst();
+            List<Class<?>> factoryOwners = factoryOwners(type, innermost);
+            if (!factoryOwners.isEmpty()) {
+                Optional<Step> step = call(factories(factoryOwners, first), first, node);
+                if (step.isEmpty()) return Optional.empty();
+                steps.add(step.get());
+                calls.removeFirst();
+                at = ((Method) step.get().method()).getReturnType();
+            } else if (innermost != null) {
+                // A reference of the bot's the chain starts on: Screens.HOME.tap.then(…).
+                // Read with its parentheses, so (ready ? a : b).first() is written back with them.
+                base = part(type, type, node.child(receiver));
+                at = type;
+            } else {
+                return Optional.empty();
+            }
+        }
+        for (MethodInvocation call : calls) {
+            Optional<Step> step = call(links(at, call), call, node);
+            if (step.isEmpty()) return Optional.empty();
+            steps.add(step.get());
+            at = ((Method) step.get().method()).getReturnType();
+        }
+        if (!box(type).isAssignableFrom(box(at))) return Optional.empty();
+        return Optional.of(HostExpr.chain(type, base, steps));
+    }
+
+    private Optional<Step> construct(Class<?> type, ClassInstanceCreation created, SourceNode node) {
+        if (created.getAnonymousClassDeclaration() != null || created.getExpression() != null) return Optional.empty();
+        Name name = switch (created.getType()) {
+            case SimpleType simple -> simple.getName();
+            case QualifiedType qualified -> qualified.getName();
+            default -> null;
+        };
+        if (name == null) return Optional.empty();
+        List<Executable> found = new ArrayList<>();
+        for (Class<?> owner : candidates(type)) {
+            if (!SourceNames.refersTo(name, JavaNames.canonical(owner))) continue;
+            try {
+                for (Constructor<?> constructor : owner.getConstructors()) {
+                    if (fits(constructor, created.arguments().size())) found.add(constructor);
+                }
+            } catch (LinkageError | SecurityException unloadable) {
+                // Constructors naming a type this loader lacks: none of them is the one written.
+            }
+        }
+        return pick(found, created.arguments(), node);
+    }
+
+    private Optional<Step> call(List<Executable> methods, MethodInvocation call, SourceNode node) {
+        return pick(methods, call.arguments(), node);
+    }
+
+    /**
+     * Of the overloads, the first whose every argument reads as its parameter and holds a value it takes; else the
+     * first that takes as many arguments, those it cannot tell kept as written.
+     */
+    private Optional<Step> pick(List<Executable> methods, List<?> written, SourceNode node) {
+        Step fallback = null;
+        for (Executable method : narrowestFirst(methods)) {
+            List<HostExpr<?>> args = arguments(method, written, node);
+            Step step = new Step(method, args);
+            if (args.stream().allMatch(ExprReader::fits)) return Optional.of(step);
+            if (fallback == null) fallback = step;
+        }
+        return Optional.ofNullable(fallback);
+    }
+
+    private List<HostExpr<?>> arguments(Executable method, List<?> written, SourceNode node) {
+        Class<?>[] types = method.getParameterTypes();
+        Type[] generic = method.getGenericParameterTypes();
+        int fixed = method.isVarArgs() ? types.length - 1 : types.length;
+        List<HostExpr<?>> args = new ArrayList<>();
+        for (int i = 0; i < written.size(); i++) {
+            Class<?> type = i < fixed ? types[i] : types[fixed].getComponentType();
+            Type declared = i < fixed && generic.length == types.length ? generic[i] : type;
+            args.add(part(type, declared, node.child((Expression) written.get(i))));
+        }
+        return args;
+    }
+
+    /** Whether an argument read as its parameter's type could be one: no kept part, and a value of that type. */
+    private static boolean fits(HostExpr<?> arg) {
+        if (arg.kept()) return false;
+        if (arg.part() instanceof MethodRef || arg.part() instanceof Parameter) return StandIns.can(arg.type());
+        // A chain read as the parameter's type ends in it (chain checks), and reading invokes nothing.
+        if (arg.part() instanceof HostExpr.Chain) return true;
+        Object value;
+        try {
+            value = arg.value();
+        } catch (RuntimeException unreadable) {
+            return true;
+        }
+        return value == null || box(arg.type()).isInstance(value);
+    }
+
+    // ---- the methods a call may be ------------------------------------------------------------------------
+
+    private List<Class<?>> factoryOwners(Class<?> type, Expression qualifier) {
+        if (qualifier == null) return List.copyOf(near(type));
+        if (!(qualifier instanceof Name name)) return List.of();
+        return candidates(type).stream().filter(owner -> SourceNames.refersTo(name, JavaNames.canonical(owner)))
+                .toList();
+    }
+
+    private static Set<Class<?>> near(Class<?> type) {
+        Set<Class<?>> near = new LinkedHashSet<>();
+        for (Class<?> at = type; at != null; at = at.getEnclosingClass()) near.add(at);
+        if (type.isSealed()) near.addAll(List.of(type.getPermittedSubclasses()));
+        return near;
+    }
+
+    private List<Class<?>> candidates(Class<?> type) {
+        Set<Class<?>> candidates = near(type);
+        candidates.addAll(owners);
+        for (Class<?> owner : List.copyOf(candidates)) {
+            try {
+                candidates.addAll(List.of(owner.getClasses()));
+            } catch (LinkageError | SecurityException unloadable) {
+                // Nested classes this loader cannot see are no owners.
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    private static List<Executable> factories(List<Class<?>> owners, MethodInvocation call) {
+        List<Executable> found = new ArrayList<>();
+        for (Class<?> owner : owners) {
+            for (Method method : publicMethods(owner)) {
+                if (Modifier.isStatic(method.getModifiers()) && named(method, call)) found.add(method);
+            }
+        }
+        return found;
+    }
+
+    private static List<Executable> links(Class<?> type, MethodInvocation call) {
+        List<Executable> found = new ArrayList<>();
+        for (Method method : publicMethods(type)) {
+            if (!Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
+                    && named(method, call)) found.add(method);
+        }
+        return found;
+    }
+
+    private static boolean named(Method method, MethodInvocation call) {
+        return !method.isSynthetic() && !method.isBridge() && method.getReturnType() != void.class
+                && method.getName().equals(call.getName().getIdentifier()) && fits(method, call.arguments().size());
+    }
+
+    private static boolean fits(Executable method, int written) {
+        int declared = method.getParameterCount();
+        return method.isVarArgs() ? written >= declared - 1 : written == declared;
+    }
+
+    private static List<Method> publicMethods(Class<?> type) {
+        try {
+            return List.of(type.getMethods());
+        } catch (LinkageError | SecurityException unloadable) {
+            return List.of();
+        }
+    }
+
+    /**
+     * Overloads in a fixed order, as Java would pick them where it can: fixed arity before varargs, then the narrowest
+     * parameters, then {@code int} before the wider primitives a literal also reads as.
+     */
+    private static List<Executable> narrowestFirst(List<Executable> methods) {
+        return methods.stream()
+                .sorted(Comparator.comparing(Executable::isVarArgs)
+                        // Java's first phase takes no boxing: f(int) before f(Integer) or f(Object) for a literal 5.
+                        .thenComparingInt((Executable method) -> -primitives(method))
+                        .thenComparingInt((Executable method) -> -depth(method))
+                        .thenComparingInt(ExprReader::primitiveRank)
+                        .thenComparing(Executable::toGenericString))
+                .toList();
+    }
+
+    private static final List<Class<?>> PRIMITIVE_ORDER = List.of(boolean.class, int.class, long.class, float.class,
+            double.class, char.class, short.class, byte.class);
+
+    private static int primitives(Executable method) {
+        int count = 0;
+        for (Class<?> type : method.getParameterTypes()) if (type.isPrimitive()) count++;
+        return count;
+    }
+
+    private static int primitiveRank(Executable method) {
+        int rank = 0;
+        for (Class<?> type : method.getParameterTypes()) rank += PRIMITIVE_ORDER.indexOf(type) + 1;
+        return rank;
+    }
+
+    private static int depth(Executable method) {
+        int depth = 0;
+        for (Class<?> type : method.getParameterTypes()) depth += supertypes(type);
+        return depth;
+    }
+
+    private static int supertypes(Class<?> type) {
+        if (type == null) return 0;
+        int count = 1 + supertypes(type.getSuperclass());
+        for (Class<?> each : type.getInterfaces()) count += supertypes(each);
+        return count;
+    }
+
+    private static Class<?> box(Class<?> type) {
+        if (!type.isPrimitive()) return type;
+        return switch (type.getName()) {
+            case "int" -> Integer.class;
+            case "long" -> Long.class;
+            case "double" -> Double.class;
+            case "float" -> Float.class;
+            case "boolean" -> Boolean.class;
+            case "char" -> Character.class;
+            case "short" -> Short.class;
+            case "byte" -> Byte.class;
+            default -> Void.class;
+        };
+    }
+
+    private static Expression unwrap(Expression expression) {
+        Expression out = expression;
+        while (out instanceof ParenthesizedExpression parenthesized) out = parenthesized.getExpression();
+        return out;
+    }
+}
