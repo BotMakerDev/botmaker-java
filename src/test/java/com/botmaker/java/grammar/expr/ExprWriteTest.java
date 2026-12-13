@@ -12,11 +12,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static com.botmaker.java.grammar.expr.ExprTesting.BETWEEN;
 import static com.botmaker.java.grammar.expr.ExprTesting.read;
 import static com.botmaker.java.grammar.expr.ExprTesting.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** An expression written back over the tree it was read from: only what changed is written. */
@@ -67,6 +69,25 @@ class ExprWriteTest {
         Expr<Do> edited = read(source, Do.class).remove(Do::first).add(Do::last);
 
         assertEquals("(ready ? Screens.A : Screens.B).last()", write(edited, source).source());
+    }
+
+    /** {@code Expr.supplier}: {@code () -> body}, the body named as the bot names it, and run when asked. */
+    @Test
+    void aSupplierIsWrittenAsALambdaOfItsBody() {
+        Expr<Do.Picture> ok = read("Pictures.OK", Do.Picture.class);
+
+        Expr<Supplier<Do.Picture>> supplied = Expr.supplier(ok);
+
+        assertEquals("() -> Pictures.OK", write(supplied, null).source());
+        assertEquals(ExprTesting.OK, supplied.value().get());
+        assertEquals(Optional.of("() -> Pictures.OK"), supplied.label());
+    }
+
+    /** A parameter read back says so, which lets it fit a {@code Params.Of} argument. */
+    @Test
+    void aParameterSaysItIsOne() {
+        assertTrue(read("Farm::name", Object.class).parameter());
+        assertFalse(read("Pictures.OK", Do.Picture.class).parameter());
     }
 
     @Test

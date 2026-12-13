@@ -7,6 +7,7 @@ import com.botmaker.plugin.api.value.Expr;
 
 import java.lang.reflect.Executable;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * The door {@link Expr#of} and {@link Expr#call} build through, registered by {@code META-INF/services}: what a
@@ -28,5 +29,10 @@ public final class ExprHost implements Expr.Host {
     @Override
     public <E> Expr<List<E>> list(List<Expr<?>> elements) {
         return HostExpr.list(elements);
+    }
+
+    @Override
+    public <T> Expr<Supplier<T>> supplier(Expr<? extends T> body) {
+        return HostExpr.supplied(body);
     }
 }

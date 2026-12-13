@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A supplier argument is written as a lambda** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 8):
+  `Expr.supplier(body)` writes `() -> body`, read back as a `Supplier` of the body's value; `HostExpr.parameter()`
+  says whether an expression names a parameter.
 - **A chain's factory changed keeps the rest as written** (2026-12-13, plan `2026-12-13-plugin-expressions.md`
   phase 7): `ChainWriter` renames in place each call of another name, its receiver kept, when the chain has as many
   calls and every other matches, so `Element.byHolding(…)` made `byContaining(…)` keeps its steps and comments; before,

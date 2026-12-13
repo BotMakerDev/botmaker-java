@@ -33,7 +33,10 @@ import java.util.function.Supplier;
 public final class HostExpr<T> implements Expr<T> {
 
     /** What an expression is. */
-    public sealed interface Part permits Chain, Constant, Parameter, MethodRef, Plain, Kept {}
+    public sealed interface Part permits Chain, Constant, Parameter, MethodRef, Plain, Kept, Supplied {}
+
+    /** {@code () -> body}: a supplier a plugin built ({@code Expr.supplier}), its body an expression of its own. */
+    public record Supplied(HostExpr<?> body) implements Part {}
 
     /**
      * Calls one after another. {@code base} is what the first step is made on when it is no factory
@@ -128,6 +131,12 @@ public final class HostExpr<T> implements Expr<T> {
         return chain(type, null, List.of(new Step(factory, adopt(args))));
     }
 
+    /** {@code () -> body}: what {@code Expr.supplier} builds. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static <T> HostExpr<Supplier<T>> supplied(Expr<? extends T> body) {
+        return new HostExpr<>((Class<Supplier<T>>) (Class) Supplier.class, new Supplied(adopt(body)), null);
+    }
+
     /** {@code List.of(E...)}, what {@link #list} calls. */
     private static final Method LIST_OF = listOf();
 
@@ -181,6 +190,7 @@ public final class HostExpr<T> implements Expr<T> {
             case Parameter parameter -> Optional.of(parameter.label());
             case MethodRef reference -> Optional.of(reference.label());
             case Kept kept -> Optional.of(kept.label());
+            case Supplied supplied -> supplied.body().label().map(body -> "() -> " + body);
             case Plain ignored -> Optional.empty();
             case Chain ignored -> Optional.empty();
         };
@@ -189,6 +199,11 @@ public final class HostExpr<T> implements Expr<T> {
     @Override
     public boolean kept() {
         return part instanceof Kept;
+    }
+
+    @Override
+    public boolean parameter() {
+        return part instanceof Parameter;
     }
 
     /** A list's elements: a chain of one static {@code of} of {@code List} or {@code Set}, {@code List.of(a, b)}. */
@@ -212,6 +227,8 @@ public final class HostExpr<T> implements Expr<T> {
         return switch (part) {
             case Plain plain -> plain.value();
             case Chain chain -> run(chain);
+            // Asked lazily, as the bot's own supplier is: a field declared after the one naming it.
+            case Supplied supplied -> (Supplier<Object>) supplied.body()::evaluate;
             default -> {
                 Optional<Object> known = read;
                 if (known == null) {
@@ -451,6 +468,7 @@ public final class HostExpr<T> implements Expr<T> {
             case Parameter parameter -> List.of(Parameter.class, parameter.node().toString());
             case MethodRef reference -> List.of(MethodRef.class, reference.node().toString());
             case Kept kept -> List.of(Kept.class, kept.node().toString());
+            case Supplied supplied -> List.of(Supplied.class, supplied.body());
             case Plain plain -> part;
             case Chain chain -> chain;
         };

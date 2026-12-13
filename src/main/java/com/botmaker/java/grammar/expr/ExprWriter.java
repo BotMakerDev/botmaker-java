@@ -16,10 +16,12 @@ import com.botmaker.java.grammar.expr.HostExpr.MethodRef;
 import com.botmaker.java.grammar.expr.HostExpr.Parameter;
 import com.botmaker.java.grammar.expr.HostExpr.Plain;
 import com.botmaker.java.grammar.expr.HostExpr.Step;
+import com.botmaker.java.grammar.expr.HostExpr.Supplied;
 import com.botmaker.java.parse.JavaLevel;
 import com.botmaker.plugin.api.value.Expr;
 import org.eclipse.jdt.core.dom.ASTMatcher;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.LambdaExpression;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
@@ -88,6 +90,12 @@ public final class ExprWriter {
             }
             case MethodRef reference -> Optional.of(JavaLevel.copy(spelling.ast(), reference.node()));
             case Kept kept -> Optional.of(JavaLevel.copy(spelling.ast(), kept.node()));
+            case Supplied supplied -> expression(supplied.body(), supplied.body().type(), spelling).map(body -> {
+                LambdaExpression lambda = spelling.ast().newLambdaExpression();
+                lambda.setParentheses(true);
+                lambda.setBody(body);
+                return (Expression) lambda;
+            });
             case Chain ignored -> pieces(expr, spelling).map(pieces -> ChainWriter.whole(pieces, spelling));
         };
     }
