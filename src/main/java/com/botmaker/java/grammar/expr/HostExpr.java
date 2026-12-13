@@ -270,15 +270,12 @@ public final class HostExpr<T> implements Expr<T> {
 
     @Override
     public boolean has(Ref call) {
-        Method target = Ref.step(call, type);
-        return steps().stream().anyMatch(step -> same(step.method(), target));
+        return stepOf(call).isPresent();
     }
 
     @Override
     public List<Expr<?>> args(Ref call) {
-        Method target = Ref.step(call, type);
-        return steps().stream().filter(step -> same(step.method(), target)).findFirst()
-                .<List<Expr<?>>>map(step -> List.copyOf(step.args())).orElse(List.of());
+        return stepOf(call).<List<Expr<?>>>map(step -> List.copyOf(step.args())).orElse(List.of());
     }
 
     @Override
@@ -328,12 +325,94 @@ public final class HostExpr<T> implements Expr<T> {
         }
         List<Step> steps = new ArrayList<>(chain.steps());
         Class<?> made = target instanceof Method method ? method.getReturnType() : target.getDeclaringClass();
-        if (steps.size() > 1 && !steps.get(1).method().getDeclaringClass().isAssignableFrom(made)) {
-            throw new IllegalArgumentException(name(target) + " answers a " + made.getSimpleName() + ", which "
-                    + name(steps.get(1).method()) + " is no step of");
+        // Another kind (Button.of → TextField.of): the expression is one, and each step is the made kind's own method
+        // of that name and parameters.
+        Executable was = steps.getFirst().method();
+        Class<?> before = was instanceof Method method ? method.getReturnType() : was.getDeclaringClass();
+        Class<?> kind = before == made ? type : made;
+        for (int i = 1; i < steps.size(); i++) {
+            Executable step = steps.get(i).method();
+            if (step.getDeclaringClass().isAssignableFrom(made)) continue;
+            Method own = ownStep(made, step);
+            if (own == null) {
+                throw new IllegalArgumentException(name(target) + " answers a " + made.getSimpleName() + ", which "
+                        + name(step) + " is no step of");
+            }
+            steps.set(i, new Step(own, steps.get(i).args()));
         }
         steps.set(0, new Step(target, adopt(args)));
-        return chain(type, null, steps);
+        @SuppressWarnings("unchecked")
+        Class<T> now = (Class<T>) kind;
+        return chain(now, null, steps);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <S> Expr<S> as(Class<S> kind) {
+        if (kind == type) return (Expr<S>) this;
+        if (!kind.isAssignableFrom(type) && !isA(kind)) {
+            throw new IllegalArgumentException("This " + type.getSimpleName() + " (" + this + ") is no "
+                    + kind.getSimpleName());
+        }
+        HostExpr<S> as = new HostExpr<>(kind, part, reading);
+        as.read = read;
+        return as;
+    }
+
+    /**
+     * Whether this expression is a {@code kind}: its last call answers one, or its factory makes one and every step
+     * after it is one of {@code kind}'s own (an {@code Input} step on a {@code Button.of}, read before its value), else
+     * its value is one.
+     */
+    private boolean isA(Class<?> kind) {
+        List<Step> steps = steps();
+        if (!steps.isEmpty()) {
+            Executable last = steps.getLast().method();
+            if (kind.isAssignableFrom(answer(last))) return true;
+            Executable first = steps.getFirst().method();
+            if (Modifier.isStatic(first.getModifiers()) || first instanceof Constructor<?>) {
+                if (kind.isAssignableFrom(answer(first)) && steps.stream().skip(1)
+                        .allMatch(s -> ownStep(kind, s.method()) != null)) {
+                    return true;
+                }
+            }
+        }
+        try {
+            return kind.isInstance(evaluate());
+        } catch (Unreadable unread) {
+            return false;
+        }
+    }
+
+    /** {@code kind}'s public step named and taking as {@code step} does, answering a {@code kind}; null when none. */
+    /** What {@code call} answers: a method its return type, a constructor its class. */
+    private static Class<?> answer(Executable call) {
+        return call instanceof Method method ? method.getReturnType() : call.getDeclaringClass();
+    }
+
+    private static Method ownStep(Class<?> kind, Executable step) {
+        try {
+            Method own = kind.getMethod(step.getName(), step.getParameterTypes());
+            return !Modifier.isStatic(own.getModifiers()) && kind.isAssignableFrom(own.getReturnType()) ? own : null;
+        } catch (NoSuchMethodException none) {
+            return null;
+        }
+    }
+
+    /**
+     * {@code call} as a step of this expression, or, a static factory or a constructor, as the factory it starts with:
+     * {@code has(Button::of)} asks how the bot built it.
+     */
+    private Optional<Step> stepOf(Ref call) {
+        Executable target = Ref.callable(call);
+        if (target instanceof Constructor<?> || Modifier.isStatic(target.getModifiers())) {
+            return part instanceof Chain chain && chain.base() == null && !chain.steps().isEmpty()
+                    && same(chain.steps().getFirst().method(), target)
+                    && chain.steps().getFirst().method().getDeclaringClass() == target.getDeclaringClass()
+                    ? Optional.of(chain.steps().getFirst()) : Optional.empty();
+        }
+        Method method = Ref.step(call, type);
+        return steps().stream().filter(step -> same(step.method(), method)).findFirst();
     }
 
     /** This expression with {@code steps}: a part that is no chain becomes the base they are made on. */

@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **`HostExpr.as`, and factories read like steps** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 5):
+  `as(kind)` gives the same parts as a kind of the type or what it is a kind of, checked by its last call's answer,
+  else its value; `has`/`args` of a static factory or constructor read the factory a chain starts with, that very
+  class's; `made` by another kind's factory re-resolves each step as that kind's own, refused when it lacks one
+  (`ExprMadeTest`, fixture `Act`).
 - **`HostExpr.made`** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 5): a chain's factory call replaced,
   its steps and their comments kept as written (`ExprMadeTest`).
 - **A plugin's value read and written as an `Expr`** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 2):
