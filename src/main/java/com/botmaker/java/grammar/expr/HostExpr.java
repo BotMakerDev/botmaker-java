@@ -312,6 +312,30 @@ public final class HostExpr<T> implements Expr<T> {
         return withSteps(steps().stream().filter(step -> !same(step.method(), target)).toList());
     }
 
+    @Override
+    public Expr<T> made(Ref factory, List<? extends Expr<?>> args) {
+        Executable target = Ref.callable(factory);
+        boolean builds = target instanceof Constructor<?> made ? type.isAssignableFrom(made.getDeclaringClass())
+                : Modifier.isStatic(target.getModifiers()) && type.isAssignableFrom(((Method) target).getReturnType());
+        if (!builds) {
+            throw new IllegalArgumentException(name(target) + " is no factory of a " + type.getSimpleName()
+                    + ": a factory is a public static method or a constructor answering one");
+        }
+        Ref.check(target, args);
+        if (!(part instanceof Chain chain) || chain.base() != null || chain.steps().isEmpty()) {
+            throw new IllegalArgumentException("This " + type.getSimpleName() + " starts with no factory ("
+                    + this + "): only a value the bot builds by a factory is made by another");
+        }
+        List<Step> steps = new ArrayList<>(chain.steps());
+        Class<?> made = target instanceof Method method ? method.getReturnType() : target.getDeclaringClass();
+        if (steps.size() > 1 && !steps.get(1).method().getDeclaringClass().isAssignableFrom(made)) {
+            throw new IllegalArgumentException(name(target) + " answers a " + made.getSimpleName() + ", which "
+                    + name(steps.get(1).method()) + " is no step of");
+        }
+        steps.set(0, new Step(target, adopt(args)));
+        return chain(type, null, steps);
+    }
+
     /** This expression with {@code steps}: a part that is no chain becomes the base they are made on. */
     private HostExpr<T> withSteps(List<Step> steps) {
         HostExpr<?> base = part instanceof Chain chain ? chain.base() : this;

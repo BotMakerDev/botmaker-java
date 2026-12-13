@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **`HostExpr.made`** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 5): a chain's factory call replaced,
+  its steps and their comments kept as written (`ExprMadeTest`).
 - **A plugin's value read and written as an `Expr`** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 2):
   `grammar.expr` reads the bot's expression with nothing invoked (`ExprReader`: a chain of calls each found by name,
   count and the arguments that fit; a constant, a parameter or fact reference, a method reference, a plain value, or a
