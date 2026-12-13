@@ -35,8 +35,11 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,11 +105,11 @@ public final class ExprReader {
                 return kept(type, declared, node, source);
             }
             case MethodInvocation ignored when chained(type) -> {
-                Optional<HostExpr<T>> chain = chain(type, node);
+                Optional<HostExpr<T>> chain = chain(type, declared, node);
                 if (chain.isPresent()) return chain.get();
             }
             case ClassInstanceCreation ignored when chained(type) -> {
-                Optional<HostExpr<T>> chain = chain(type, node);
+                Optional<HostExpr<T>> chain = chain(type, declared, node);
                 if (chain.isPresent()) return chain.get();
             }
             case Name name when !enumConstant(type, name) -> {
@@ -118,7 +121,7 @@ public final class ExprReader {
         Optional<Object> plain = read(declared, node);
         if (plain.isPresent()) return HostExpr.plain(type, plain.get());
         if (written instanceof MethodInvocation || written instanceof ClassInstanceCreation) {
-            Optional<HostExpr<T>> chain = chain(type, node);
+            Optional<HostExpr<T>> chain = chain(type, declared, node);
             if (chain.isPresent()) return chain.get();
         }
         return kept(type, declared, node, source);
@@ -185,7 +188,7 @@ public final class ExprReader {
     // ---- chains -------------------------------------------------------------------------------------------
 
     /** {@code node} read as calls one after another, ending in a {@code type}; empty when a call names no method. */
-    private <T> Optional<HostExpr<T>> chain(Class<T> type, SourceNode node) {
+    private <T> Optional<HostExpr<T>> chain(Class<T> type, Type declared, SourceNode node) {
         Expression top = unwrap(node.node());
         List<MethodInvocation> calls = new ArrayList<>();
         Expression innermost = top;
@@ -208,7 +211,7 @@ public final class ExprReader {
             MethodInvocation first = calls.getFirst();
             List<Class<?>> factoryOwners = factoryOwners(type, innermost);
             if (!factoryOwners.isEmpty()) {
-                Optional<Step> step = call(factories(factoryOwners, first), first, node);
+                Optional<Step> step = call(factories(factoryOwners, first), first, node, elementOf(type, declared));
                 if (step.isEmpty()) return Optional.empty();
                 steps.add(step.get());
                 calls.removeFirst();
@@ -223,7 +226,7 @@ public final class ExprReader {
             }
         }
         for (MethodInvocation call : calls) {
-            Optional<Step> step = call(links(at, call), call, node);
+            Optional<Step> step = call(links(at, call), call, node, null);
             if (step.isEmpty()) return Optional.empty();
             steps.add(step.get());
             at = ((Method) step.get().method()).getReturnType();
@@ -251,21 +254,21 @@ public final class ExprReader {
                 // Constructors naming a type this loader lacks: none of them is the one written.
             }
         }
-        return pick(found, created.arguments(), node);
+        return pick(found, created.arguments(), node, null);
     }
 
-    private Optional<Step> call(List<Executable> methods, MethodInvocation call, SourceNode node) {
-        return pick(methods, call.arguments(), node);
+    private Optional<Step> call(List<Executable> methods, MethodInvocation call, SourceNode node, Class<?> element) {
+        return pick(methods, call.arguments(), node, element);
     }
 
     /**
      * Of the overloads, the first whose every argument reads as its parameter and holds a value it takes; else the
      * first that takes as many arguments, those it cannot tell kept as written.
      */
-    private Optional<Step> pick(List<Executable> methods, List<?> written, SourceNode node) {
+    private Optional<Step> pick(List<Executable> methods, List<?> written, SourceNode node, Class<?> element) {
         Step fallback = null;
         for (Executable method : narrowestFirst(methods)) {
-            List<HostExpr<?>> args = arguments(method, written, node);
+            List<HostExpr<?>> args = arguments(method, written, node, element);
             Step step = new Step(method, args);
             if (args.stream().allMatch(ExprReader::fits)) return Optional.of(step);
             if (fallback == null) fallback = step;
@@ -273,17 +276,40 @@ public final class ExprReader {
         return Optional.ofNullable(fallback);
     }
 
-    private List<HostExpr<?>> arguments(Executable method, List<?> written, SourceNode node) {
+    private List<HostExpr<?>> arguments(Executable method, List<?> written, SourceNode node, Class<?> element) {
         Class<?>[] types = method.getParameterTypes();
         Type[] generic = method.getGenericParameterTypes();
         int fixed = method.isVarArgs() ? types.length - 1 : types.length;
         List<HostExpr<?>> args = new ArrayList<>();
         for (int i = 0; i < written.size(); i++) {
             Class<?> type = i < fixed ? types[i] : types[fixed].getComponentType();
+            // List.of(a, b) where a List<Look> is taken: each element read as a Look, not as the Object E erases to.
+            if (element != null && type == Object.class && collection(method)) type = element;
             Type declared = i < fixed && generic.length == types.length ? generic[i] : type;
             args.add(part(type, declared, node.child((Expression) written.get(i))));
         }
         return args;
+    }
+
+    /** The element class of a collection {@code declared} names, {@code Look} of {@code List<Look>}; else null. */
+    private static Class<?> elementOf(Class<?> type, Type declared) {
+        if (!Collection.class.isAssignableFrom(type) || !(declared instanceof ParameterizedType parameterized))
+            return null;
+        Type[] arguments = parameterized.getActualTypeArguments();
+        if (arguments.length != 1) return null;
+        return switch (arguments[0]) {
+            case Class<?> element -> element;
+            case WildcardType wildcard when wildcard.getUpperBounds().length == 1
+                    && wildcard.getUpperBounds()[0] instanceof Class<?> bound -> bound;
+            case ParameterizedType generic when generic.getRawType() instanceof Class<?> raw -> raw;
+            default -> null;
+        };
+    }
+
+    /** A static factory of a collection interface, {@code List.of}, {@code Set.of}. */
+    private static boolean collection(Executable method) {
+        return method instanceof Method && Modifier.isStatic(method.getModifiers())
+                && Collection.class.isAssignableFrom(method.getDeclaringClass());
     }
 
     /** Whether an argument read as its parameter's type could be one: no kept part, and a value of that type. */

@@ -59,9 +59,19 @@ public final class ExprWriter {
         }
         Optional<List<Piece>> pieces = pieces(host, spelling);
         if (pieces.isEmpty()) return Optional.empty();
-        return ChainWriter.rewrite(pieces.get(), pieces.get(), old, spelling, (argument, was) ->
-                argument instanceof HostExpr<?> nested && nested.part() instanceof Chain
-                        ? rewrite(nested, was, spelling) : Optional.empty());
+        return ChainWriter.rewrite(pieces.get(), pieces.get(), old, spelling, new ChainWriter.Nested() {
+            @Override
+            public Optional<String> rewrite(Object argument, SourceNode was) {
+                return argument instanceof HostExpr<?> nested && nested.part() instanceof Chain
+                        ? ExprWriter.rewrite(nested, was, spelling) : Optional.empty();
+            }
+
+            @Override
+            public Optional<List<Piece>> pieces(Object argument) {
+                return argument instanceof HostExpr<?> nested && nested.part() instanceof Chain
+                        ? ExprWriter.pieces(nested, spelling) : Optional.empty();
+            }
+        });
     }
 
     private static Optional<Expression> expression(HostExpr<?> expr, Type declared, Spelling spelling) {

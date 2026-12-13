@@ -18,6 +18,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   imports they need written in another file, and `ChainWriter.Spelling.imported` collects them into the write.
 - **A chain's last call replaced in place** (2026-12-13): `.first()` on its own line edited into `.last()` stays on
   that line; before, it was rebuilt onto the line before. A longer changed tail is still rebuilt.
+- **A chain's calls taken out and added keep the rest as written** (2026-12-13, plan phase 4): `.dragged()` taken out
+  of a tree and `.wheel(-3)` added leaves every other call, its comments and line breaks; a list argument
+  (`List.of(…)`) is edited element by element, its kept elements as written. Only calls that moved are rebuilt.
+  `HostExpr.list` and `elements()` build and read a list; a collection factory's elements read as the parameter's
+  element type.
 - **A woven chain reads with no type asked** (2026-12-12): a bot's constant `Pictures.X = new ImageTemplate(…).at(…)`
   read nothing once declared links were removed, so every `Button.of(Pictures.X)` read as `of(Caption)` holding
   nothing and the host's map showed no picture, marker or look. The chain's head now names the woven type its links

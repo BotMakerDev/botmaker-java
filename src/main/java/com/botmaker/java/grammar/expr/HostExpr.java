@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -127,6 +128,24 @@ public final class HostExpr<T> implements Expr<T> {
         return chain(type, null, List.of(new Step(factory, adopt(args))));
     }
 
+    /** {@code List.of(E...)}, what {@link #list} calls. */
+    private static final Method LIST_OF = listOf();
+
+    private static Method listOf() {
+        try {
+            return List.class.getMethod("of", Object[].class);
+        } catch (NoSuchMethodException absent) {
+            throw new IllegalStateException(absent);
+        }
+    }
+
+    /** A list of {@code elements}, written {@code List.of(a, b)}: what {@code Expr.list} builds. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static <E> HostExpr<List<E>> list(List<? extends Expr<?>> elements) {
+        return (HostExpr<List<E>>) (HostExpr) chain(List.class, null,
+                List.of(new Step(LIST_OF, adopt(elements))));
+    }
+
     /** {@code expr} as the host's own: a plugin's {@code Expr} that is not, by its value. */
     public static HostExpr<?> adopt(Expr<?> expr) {
         if (expr instanceof HostExpr<?> host) return host;
@@ -170,6 +189,17 @@ public final class HostExpr<T> implements Expr<T> {
     @Override
     public boolean kept() {
         return part instanceof Kept;
+    }
+
+    /** A list's elements: a chain of one static {@code of} of {@code List} or {@code Set}, {@code List.of(a, b)}. */
+    @Override
+    public List<Expr<?>> elements() {
+        if (!(part instanceof Chain chain) || chain.base() != null || chain.steps().size() != 1) return List.of();
+        Executable factory = chain.steps().getFirst().method();
+        Class<?> owner = factory.getDeclaringClass();
+        if (!(factory instanceof Method) || !Modifier.isStatic(factory.getModifiers()) || !factory.getName().equals("of")
+                || owner != List.class && owner != Set.class) return List.of();
+        return List.copyOf(chain.steps().getFirst().args());
     }
 
     @Override

@@ -74,6 +74,11 @@ public final class Do {
         return new Do(picture, goals, order, check, text, from, to);
     }
 
+    /** A step taking a list of chained values, as the SDK's {@code Button.looks(List<Look>)}. */
+    public Do after(List<Do> before) {
+        return new Do(picture, goals, "after " + before.size(), check, says, from, to);
+    }
+
     public Do between(int from, int to) {
         return new Do(picture, goals, order, check, says, from, to);
     }

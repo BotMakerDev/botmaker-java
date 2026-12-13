@@ -128,6 +128,15 @@ public final class ChainWriter {
     @FunctionalInterface
     public interface Nested {
         Optional<String> rewrite(Object argument, SourceNode old);
+
+        /**
+         * An argument that is a chain of its own as its pieces, so a changed one is edited in place, in the same
+         * rewrite, rather than written whole: a list given one more element keeps the others as written. Empty when
+         * the argument is no chain.
+         */
+        default Optional<List<Piece>> pieces(Object argument) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -140,10 +149,27 @@ public final class ChainWriter {
                                            Nested nested) {
         if (old == null || old.node() == null || old.text() == null || now.isEmpty()) return Optional.empty();
         Expression top = parented(old.node());
+        String source = old.text();
+        ASTRewrite rewrite = ASTRewrite.create(top.getAST());
+        if (!edit(rewrite, now, made, top, source, spelling, nested)) return Optional.of(old.source());
+
+        String text = old.text();
+        Document document = new Document(text);
+        try {
+            rewrite.rewriteAST(document, SourceFormatter.rewriteOptions(JavaLevel.of(top))).apply(document);
+            int length = top.getLength() + document.getLength() - text.length();
+            return Optional.of(document.get(top.getStartPosition(), length));
+        } catch (BadLocationException | RuntimeException unwritten) {
+            return Optional.empty();
+        }
+    }
+
+    /** {@code now} recorded in {@code rewrite} as an edit of {@code top}; false when there is nothing to change. */
+    private static boolean edit(ASTRewrite rewrite, List<Piece> now, List<Piece> made, Expression top, String source,
+                                Spelling spelling, Nested nested) {
         List<Expression> was = olds(top, now.getFirst() instanceof Head || now.getFirst() instanceof Link first
                 && first.created());
-        String source = old.text();
-        if (made != null && unchanged(was, made, source, spelling, nested)) return Optional.of(old.source());
+        if (made != null && unchanged(was, made, source, spelling, nested)) return false;
 
         int kept = 0;
         while (kept < was.size() && kept < now.size() && sameSlot(was.get(kept), now.get(kept))) kept++;
@@ -154,10 +180,9 @@ public final class ChainWriter {
                 && !link.created() && link.owner() == null)
                 && was.subList(kept, was.size()).stream().allMatch(MethodInvocation.class::isInstance);
         boolean rebuilt = !renamed && (kept < was.size() || kept < now.size());
-        if (!rebuilt && !renamed && unchanged(was, now, source, spelling, nested)) return Optional.of(old.source());
+        if (!rebuilt && !renamed && unchanged(was, now, source, spelling, nested)) return false;
 
         AST ast = top.getAST();
-        ASTRewrite rewrite = ASTRewrite.create(ast);
         if (renamed) {
             for (int i = kept; i < was.size(); i++) {
                 MethodInvocation call = (MethodInvocation) was.get(i);
@@ -172,27 +197,11 @@ public final class ChainWriter {
         boolean headBase = rebuilt && kept > 0 && now.get(kept - 1) instanceof Head
                 && !same(was.get(kept - 1), now.get(kept - 1), source, spelling, nested);
         for (int i = 0; i < kept; i++) {
-            if (same(was.get(i), now.get(i), source, spelling, nested) || headBase && i == kept - 1) continue;
-            switch (now.get(i)) {
-                case Head head -> rewrite.replace(was.get(i), JavaLevel.copy(ast, head.node()), null);
-                case Link link -> {
-                    Expression call = was.get(i);
-                    List<?> had = writtenArguments(call);
-                    if (had.size() == link.arguments().size()) {
-                        // As many arguments: only the ones that changed are replaced, the rest kept as written.
-                        for (int a = 0; a < had.size(); a++) {
-                            Expression argument = (Expression) had.get(a);
-                            if (sameArgument(argument, link, a, source, nested)) continue;
-                            rewrite.replace(argument, JavaLevel.copy(ast, link.arguments().get(a)), null);
-                        }
-                        continue;
-                    }
-                    ListRewrite arguments = rewrite.getListRewrite(call, call instanceof ClassInstanceCreation
-                            ? ClassInstanceCreation.ARGUMENTS_PROPERTY : MethodInvocation.ARGUMENTS_PROPERTY);
-                    for (Object argument : had) arguments.remove((ASTNode) argument, null);
-                    for (Expression argument : link.arguments()) arguments.insertLast(JavaLevel.copy(ast, argument), null);
-                }
-            }
+            if (headBase && i == kept - 1) continue;
+            editStep(rewrite, was.get(i), now.get(i), source, spelling, nested);
+        }
+        if (rebuilt && !headBase && kept > 0 && tail(rewrite, was, now, kept, top, source, spelling, nested)) {
+            return true;
         }
         if (rebuilt) {
             // The whole old chain kept and calls added after it: a copy of it, since a node moved into its own
@@ -203,16 +212,78 @@ public final class ChainWriter {
                     : (Expression) (keep == top ? rewrite.createCopyTarget(keep) : rewrite.createMoveTarget(keep));
             rewrite.replace(top, whole(now, now.size() - kept, base, ast, spelling), null);
         }
+        return true;
+    }
 
-        String text = old.text();
-        Document document = new Document(text);
-        try {
-            rewrite.rewriteAST(document, SourceFormatter.rewriteOptions(JavaLevel.of(top))).apply(document);
-            int length = top.getLength() + document.getLength() - text.length();
-            return Optional.of(document.get(top.getStartPosition(), length));
-        } catch (BadLocationException | RuntimeException unwritten) {
-            return Optional.empty();
+    /** {@code old}, one step as written, edited into {@code now}'s: only its arguments that changed are rewritten. */
+    private static void editStep(ASTRewrite rewrite, Expression old, Piece now, String source, Spelling spelling,
+                                 Nested nested) {
+        if (same(old, now, source, spelling, nested)) return;
+        AST ast = old.getAST();
+        switch (now) {
+            case Head head -> rewrite.replace(old, JavaLevel.copy(ast, head.node()), null);
+            case Link link -> {
+                List<?> had = writtenArguments(old);
+                if (had.size() == link.arguments().size()) {
+                    // As many arguments: only the ones that changed are replaced, the rest kept as written.
+                    for (int a = 0; a < had.size(); a++) {
+                        Expression argument = (Expression) had.get(a);
+                        if (sameArgument(argument, link, a, source, nested)) continue;
+                        // A chain of its own, a list the most, is edited in place: its parts kept as written.
+                        Optional<List<Piece>> inner = link.values().size() == link.arguments().size()
+                                ? nested.pieces(link.values().get(a)) : Optional.empty();
+                        if (inner.isPresent() && !inner.get().isEmpty()
+                                && edit(rewrite, inner.get(), null, argument, source, spelling, nested)) continue;
+                        rewrite.replace(argument, JavaLevel.copy(ast, link.arguments().get(a)), null);
+                    }
+                    return;
+                }
+                ListRewrite arguments = rewrite.getListRewrite(old, old instanceof ClassInstanceCreation
+                        ? ClassInstanceCreation.ARGUMENTS_PROPERTY : MethodInvocation.ARGUMENTS_PROPERTY);
+                realign(arguments, had, link, source, nested, ast);
+            }
         }
+    }
+
+    /**
+     * The calls of {@code was} after its first {@code kept}, made {@code now}'s by taking out in place each that
+     * {@code now} no longer has and adding its new ones last: every call kept stays as written, its comments and line
+     * breaks with it ({@code .dragged()} dropped and {@code .wheel(-3)} added leaves {@code .occasional()} and the
+     * comment over it). False, recording nothing, when the calls kept moved or a new one comes between old ones.
+     */
+    private static boolean tail(ASTRewrite rewrite, List<Expression> was, List<Piece> now, int kept, Expression top,
+                                String source, Spelling spelling, Nested nested) {
+        List<int[]> pairs = new ArrayList<>();
+        List<Integer> dropped = new ArrayList<>();
+        int j = kept;
+        for (int i = kept; i < was.size(); i++) {
+            if (!(was.get(i) instanceof MethodInvocation)) return false;
+            if (j < now.size() && sameSlot(was.get(i), now.get(j))) pairs.add(new int[] {i, j++});
+            else dropped.add(i);
+        }
+        List<Piece> added = now.subList(j, now.size());
+        if (added.stream().anyMatch(piece -> !(piece instanceof Link link) || link.created() || link.owner() != null)) {
+            return false;
+        }
+        for (int[] pair : pairs) editStep(rewrite, was.get(pair[0]), now.get(pair[1]), source, spelling, nested);
+        Expression base = top;
+        for (int r = 0; r < dropped.size(); r++) {
+            int start = dropped.get(r);
+            int end = start;
+            while (r + 1 < dropped.size() && dropped.get(r + 1) == end + 1) end = dropped.get(++r);
+            // The last calls taken out with others added: the added ones read on what came before them.
+            if (end == was.size() - 1 && !added.isEmpty()) {
+                base = was.get(start - 1);
+                continue;
+            }
+            // A run of calls taken out: the call after it reads on what came before it.
+            rewrite.replace(was.get(end), rewrite.createMoveTarget(was.get(start - 1)), null);
+        }
+        if (!added.isEmpty()) {
+            Expression on = (Expression) (base == top ? rewrite.createCopyTarget(top) : rewrite.createMoveTarget(base));
+            rewrite.replace(top, whole(now, added.size(), on, top.getAST(), spelling), null);
+        }
+        return true;
     }
 
     // ---- the chain as pieces of Java ---------------------------------------------------------------------
@@ -477,6 +548,33 @@ public final class ChainWriter {
      * that argument is a chain of its own, rewritten over {@code old} into the same text. So an argument the bot
      * names in full or by a static import ({@code ofFrame(…)}), or with a comment inside, is not spelled anew.
      */
+    /**
+     * A call's arguments, more or fewer than it had ({@code List.of(a, b)} given a third): each old one the new
+     * arguments still hold, in order, stays as written; the others are removed and the new ones inserted where they
+     * go. So an element added to or removed from a list leaves the other elements' text, comments included, alone.
+     */
+    private static void realign(ListRewrite arguments, List<?> had, Link link, String source, Nested nested, AST ast) {
+        int at = 0;
+        Expression before = null;
+        for (int n = 0; n < link.arguments().size(); n++) {
+            int found = -1;
+            for (int o = at; o < had.size() && found < 0; o++) {
+                if (sameArgument((Expression) had.get(o), link, n, source, nested)) found = o;
+            }
+            if (found < 0) {
+                Expression added = JavaLevel.copy(ast, link.arguments().get(n));
+                if (before == null) arguments.insertFirst(added, null);
+                else arguments.insertAfter(added, before, null);
+                before = added;
+                continue;
+            }
+            for (int o = at; o < found; o++) arguments.remove((ASTNode) had.get(o), null);
+            before = (Expression) had.get(found);
+            at = found + 1;
+        }
+        for (int o = at; o < had.size(); o++) arguments.remove((ASTNode) had.get(o), null);
+    }
+
     private static boolean sameArgument(Expression old, Link link, int index, String text, Nested nested) {
         if (old.subtreeMatch(new ASTMatcher(), link.arguments().get(index))) return true;
         if (link.values().size() != link.arguments().size()) return false;

@@ -24,4 +24,9 @@ public final class ExprHost implements Expr.Host {
     public <T> Expr<T> call(Executable factory, List<Expr<?>> args) {
         return HostExpr.call(factory, args);
     }
+
+    @Override
+    public <E> Expr<List<E>> list(List<Expr<?>> elements) {
+        return HostExpr.list(elements);
+    }
 }
