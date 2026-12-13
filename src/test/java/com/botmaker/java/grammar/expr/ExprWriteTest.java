@@ -83,6 +83,19 @@ class ExprWriteTest {
         assertEquals(Optional.of("() -> Pictures.OK"), supplied.label());
     }
 
+    /** {@code then}: a call answering another type, written after the chain and read back as that type's. */
+    @Test
+    void aCallAnsweringAnotherTypeIsWrittenAfterTheChain() {
+        String source = "Do.press(Pictures.OK).first()";
+        Expr<Do.Picture> picture = read(source, Do.class).then(Do::picture);
+
+        assertEquals(Do.Picture.class, picture.type());
+        assertEquals("Do.press(Pictures.OK).first().picture()", write(picture, source).source());
+        assertEquals(ExprTesting.OK, picture.value());
+        String written = "Do.press(Pictures.OK).picture()";
+        assertEquals(written, write(read(written, Do.Picture.class), written).source());
+    }
+
     /** A parameter read back says so, which lets it fit a {@code Params.Of} argument. */
     @Test
     void aParameterSaysItIsOne() {

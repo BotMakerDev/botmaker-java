@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A call answering another type ends a chain** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 8b):
+  `HostExpr.then` adds it as a step, written after the chain and read back by its type; a method reference the host
+  found carries the imports it needs (`MethodRef.imports`).
 - **A supplier argument is written as a lambda** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 8):
   `Expr.supplier(body)` writes `() -> body`, read back as a `Supplier` of the body's value; `HostExpr.parameter()`
   says whether an expression names a parameter.

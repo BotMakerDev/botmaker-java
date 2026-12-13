@@ -83,8 +83,19 @@ public final class HostExpr<T> implements Expr<T> {
         }
     }
 
-    /** A method reference that is no parameter: {@code Facts::x}. */
-    public record MethodRef(String label, Expression node) implements Part {}
+    /**
+     * A method reference that is no parameter: {@code Puzzles::solve}, with the imports it needs written in another
+     * file (none when read where it was written).
+     */
+    public record MethodRef(String label, Expression node, List<String> imports) implements Part {
+        public MethodRef {
+            imports = List.copyOf(imports);
+        }
+
+        public MethodRef(String label, Expression node) {
+            this(label, node, List.of());
+        }
+    }
 
     /** A value the grammar reads and writes: a literal, an enum constant, a declared value. */
     public record Plain(Object value) implements Part {}
@@ -361,6 +372,17 @@ public final class HostExpr<T> implements Expr<T> {
         @SuppressWarnings("unchecked")
         Class<T> now = (Class<T>) kind;
         return chain(now, null, steps);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <R> Expr<R> then(Ref call, List<? extends Expr<?>> args) {
+        Method target = Ref.then(call, type);
+        Ref.check(target, args);
+        List<Step> steps = new ArrayList<>(steps());
+        steps.add(new Step(target, adopt(args)));
+        HostExpr<?> base = part instanceof Chain chain ? chain.base() : this;
+        return chain((Class<R>) target.getReturnType(), base, steps);
     }
 
     @Override

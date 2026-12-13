@@ -88,7 +88,10 @@ public final class ExprWriter {
                 spelling.imported(parameter.imports());
                 yield Optional.of(JavaLevel.copy(spelling.ast(), parameter.node()));
             }
-            case MethodRef reference -> Optional.of(JavaLevel.copy(spelling.ast(), reference.node()));
+            case MethodRef reference -> {
+                spelling.imported(reference.imports());
+                yield Optional.of(JavaLevel.copy(spelling.ast(), reference.node()));
+            }
             case Kept kept -> Optional.of(JavaLevel.copy(spelling.ast(), kept.node()));
             case Supplied supplied -> expression(supplied.body(), supplied.body().type(), spelling).map(body -> {
                 LambdaExpression lambda = spelling.ast().newLambdaExpression();
