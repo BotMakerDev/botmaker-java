@@ -42,6 +42,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * A woven plugin value written as the calls it was built by (spec {@code 2026-12-11-recorded-chains-design.md} § 4).
@@ -179,18 +180,34 @@ public final class ChainWriter {
                 && now.subList(kept, now.size()).stream().allMatch(piece -> piece instanceof Link link
                 && !link.created() && link.owner() == null)
                 && was.subList(kept, was.size()).stream().allMatch(MethodInvocation.class::isInstance);
+        // As many calls, those of another name each renamed in place where it stands, its receiver kept: a factory
+        // given way to another of its class (`Element.byHolding` to `byContaining`) keeps every step and comment after it.
+        List<Integer> others = new ArrayList<>();
+        for (int i = 0; i < Math.min(was.size(), now.size()); i++) if (!sameSlot(was.get(i), now.get(i))) others.add(i);
+        boolean inPlace = !renamed && was.size() == now.size() && !others.isEmpty()
+                && others.stream().allMatch(i -> now.get(i) instanceof Link link && !link.created()
+                && was.get(i) instanceof MethodInvocation call && sameOwner(call, link));
+        if (inPlace) renamed = true;
         boolean rebuilt = !renamed && (kept < was.size() || kept < now.size());
         if (!rebuilt && !renamed && unchanged(was, now, source, spelling, nested)) return false;
 
         AST ast = top.getAST();
         if (renamed) {
-            for (int i = kept; i < was.size(); i++) {
+            List<Integer> at = inPlace ? others : IntStream.range(kept, was.size()).boxed().toList();
+            for (int i : at) {
                 MethodInvocation call = (MethodInvocation) was.get(i);
                 Link link = (Link) now.get(i);
                 rewrite.replace(call.getName(), ast.newSimpleName(link.name()), null);
                 ListRewrite arguments = rewrite.getListRewrite(call, MethodInvocation.ARGUMENTS_PROPERTY);
                 for (Object argument : call.arguments()) arguments.remove((ASTNode) argument, null);
                 for (Expression argument : link.arguments()) arguments.insertLast(JavaLevel.copy(ast, argument), null);
+            }
+            if (inPlace) {
+                // Every other call kept, only its changed arguments rewritten.
+                for (int i = 0; i < was.size(); i++) {
+                    if (!others.contains(i)) editStep(rewrite, was.get(i), now.get(i), source, spelling, nested);
+                }
+                return true;
             }
         }
         // A changed reference the rebuild starts from is written anew as its base, never replaced and moved at once.

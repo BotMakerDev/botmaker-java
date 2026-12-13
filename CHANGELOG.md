@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A chain's factory changed keeps the rest as written** (2026-12-13, plan `2026-12-13-plugin-expressions.md`
+  phase 7): `ChainWriter` renames in place each call of another name, its receiver kept, when the chain has as many
+  calls and every other matches, so `Element.byHolding(…)` made `byContaining(…)` keeps its steps and comments; before,
+  any changed call but the last rebuilt the whole chain.
 - **`HostExpr.as`, and factories read like steps** (2026-12-13, plan `2026-12-13-plugin-expressions.md` phase 5):
   `as(kind)` gives the same parts as a kind of the type or what it is a kind of, checked by its last call's answer,
   else its value; `has`/`args` of a static factory or constructor read the factory a chain starts with, that very
