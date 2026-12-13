@@ -281,6 +281,11 @@ final class ValueWriter {
             public Optional<Expression> argument(Type type, Object value) {
                 return ValueWriter.this.type(type, value, names);
             }
+
+            @Override
+            public void imported(List<String> more) {
+                names.addAll(more);
+            }
         };
     }
 

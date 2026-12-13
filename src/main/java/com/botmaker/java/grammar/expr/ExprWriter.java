@@ -68,8 +68,14 @@ public final class ExprWriter {
         return switch (expr.part()) {
             case Plain plain -> plain.value() == null ? Optional.of(spelling.ast().newNullLiteral())
                     : spelling.argument(declared, plain.value());
-            case Constant constant -> Optional.of(JavaLevel.copy(spelling.ast(), constant.node()));
-            case Parameter parameter -> Optional.of(JavaLevel.copy(spelling.ast(), parameter.node()));
+            case Constant constant -> {
+                spelling.imported(constant.imports());
+                yield Optional.of(JavaLevel.copy(spelling.ast(), constant.node()));
+            }
+            case Parameter parameter -> {
+                spelling.imported(parameter.imports());
+                yield Optional.of(JavaLevel.copy(spelling.ast(), parameter.node()));
+            }
             case MethodRef reference -> Optional.of(JavaLevel.copy(spelling.ast(), reference.node()));
             case Kept kept -> Optional.of(JavaLevel.copy(spelling.ast(), kept.node()));
             case Chain ignored -> pieces(expr, spelling).map(pieces -> ChainWriter.whole(pieces, spelling));

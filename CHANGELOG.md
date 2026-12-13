@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   edit of the tree it was read from, through `ChainWriter`'s rewrite, which now takes steps (`Piece`) rather than
   recorded calls. `ValueGrammar.expression` and `write(Expr, SourceNode, BotNames)` are the entries; `ExprHost` is the
   contract's `Expr.Host`, by `META-INF/services`. `BotNames.parameter` says which method reference is a parameter.
+- **A constant or parameter carries its imports** (2026-12-13, phase 3): `HostExpr.Constant`/`Parameter` hold the
+  imports they need written in another file, and `ChainWriter.Spelling.imported` collects them into the write.
 - **A chain's last call replaced in place** (2026-12-13): `.first()` on its own line edited into `.last()` stays on
   that line; before, it was rebuilt onto the line before. A longer changed tail is still rebuilt.
 - **A woven chain reads with no type asked** (2026-12-12): a bot's constant `Pictures.X = new ImageTemplate(…).at(…)`

@@ -68,6 +68,10 @@ public final class ChainWriter {
 
         /** {@code value} as an argument of a parameter of {@code type}, in {@link #ast()}; empty when it cannot be. */
         Optional<Expression> argument(Type type, Object value);
+
+        /** Records {@code names}, classes a part copied as written needs imported where it is written. */
+        default void imported(List<String> names) {
+        }
     }
 
     /** Whether {@code value} holds the calls it was built by. */

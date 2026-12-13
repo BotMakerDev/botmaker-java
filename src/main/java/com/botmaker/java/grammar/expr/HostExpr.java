@@ -51,11 +51,33 @@ public final class HostExpr<T> implements Expr<T> {
         }
     }
 
-    /** One of the bot's constants: {@code Pictures.OK}. */
-    public record Constant(String label, Expression node) implements Part {}
+    /**
+     * One of the bot's constants: {@code Pictures.OK}, with the imports it needs written in another file (none when
+     * read where it was written).
+     */
+    public record Constant(String label, Expression node, List<String> imports) implements Part {
+        public Constant {
+            imports = List.copyOf(imports);
+        }
 
-    /** One of the bot's parameters or facts: {@code Farm::name}, labelled {@code Farm › name}. */
-    public record Parameter(String label, Expression node) implements Part {}
+        public Constant(String label, Expression node) {
+            this(label, node, List.of());
+        }
+    }
+
+    /**
+     * One of the bot's parameters or facts: {@code Farm::name}, labelled {@code Farm › name}, with the imports it
+     * needs written in another file.
+     */
+    public record Parameter(String label, Expression node, List<String> imports) implements Part {
+        public Parameter {
+            imports = List.copyOf(imports);
+        }
+
+        public Parameter(String label, Expression node) {
+            this(label, node, List.of());
+        }
+    }
 
     /** A method reference that is no parameter: {@code Facts::x}. */
     public record MethodRef(String label, Expression node) implements Part {}
