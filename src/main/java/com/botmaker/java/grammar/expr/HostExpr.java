@@ -6,6 +6,7 @@ package com.botmaker.java.grammar.expr;
 import com.botmaker.plugin.api.value.Expr;
 import com.botmaker.plugin.api.value.Ref;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.Name;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
@@ -59,7 +60,7 @@ public final class HostExpr<T> implements Expr<T> {
      * One of the bot's constants: {@code Pictures.OK}, with the imports it needs written in another file (none when
      * read where it was written).
      */
-    public record Constant(String label, Expression node, List<String> imports) implements Part {
+    public record Constant(String label, Expression node, List<Name> imports) implements Part {
         public Constant {
             imports = List.copyOf(imports);
         }
@@ -73,7 +74,7 @@ public final class HostExpr<T> implements Expr<T> {
      * One of the bot's parameters or facts: {@code Farm::name}, labelled {@code Farm › name}, with the imports it
      * needs written in another file.
      */
-    public record Parameter(String label, Expression node, List<String> imports) implements Part {
+    public record Parameter(String label, Expression node, List<Name> imports) implements Part {
         public Parameter {
             imports = List.copyOf(imports);
         }
@@ -87,7 +88,7 @@ public final class HostExpr<T> implements Expr<T> {
      * A method reference that is no parameter: {@code Puzzles::solve}, with the imports it needs written in another
      * file (none when read where it was written).
      */
-    public record MethodRef(String label, Expression node, List<String> imports) implements Part {
+    public record MethodRef(String label, Expression node, List<Name> imports) implements Part {
         public MethodRef {
             imports = List.copyOf(imports);
         }

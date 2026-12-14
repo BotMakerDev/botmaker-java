@@ -8,6 +8,7 @@ import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.plugin.api.value.Expr;
 import com.botmaker.plugin.api.value.Ref;
+import org.eclipse.jdt.core.dom.Name;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -123,17 +124,22 @@ class ExprWriteTest {
 
         JavaValue written = write(built, null);
         assertEquals("Do.press(Pictures.OK).first()", written.source());
-        assertTrue(written.imports().contains(Do.class.getCanonicalName()), written.imports().toString());
+        assertTrue(named(written).contains(Do.class.getCanonicalName()), written.imports().toString());
     }
 
     @Test
     void constantFromTheHostCarriesItsImport() {
         SourceNode name = SourceNode.parse("Pictures.OK").orElseThrow();
         Expr<Do.Picture> ok = HostExpr.written(Do.Picture.class,
-                new HostExpr.Constant("Pictures.OK", name.node(), List.of("com.bot.Pictures")), Optional::empty);
+                new HostExpr.Constant("Pictures.OK", name.node(), List.of(name.node().getAST().newName("com.bot.Pictures"))),
+                Optional::empty);
 
         JavaValue written = write(Expr.call(Do::press, ok), null);
         assertEquals("Do.press(Pictures.OK)", written.source());
-        assertTrue(written.imports().contains("com.bot.Pictures"), written.imports().toString());
+        assertTrue(named(written).contains("com.bot.Pictures"), written.imports().toString());
+    }
+
+    private static List<String> named(JavaValue value) {
+        return value.imports().stream().map(Name::getFullyQualifiedName).toList();
     }
 }

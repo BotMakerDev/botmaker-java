@@ -4,7 +4,6 @@
 package com.botmaker.java.edit.handlers;
 
 import com.botmaker.java.grammar.SourceParser;
-import com.botmaker.java.edit.ImportManager;
 import com.botmaker.java.edit.helpers.AstRewriteHelper;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
@@ -23,37 +22,12 @@ public final class RawExpressionHandler {
 
     public static String replaceWithExpression(CompilationUnit cu, String originalCode,
                                                Expression toReplace, String exprCode) {
-        return replaceWithExpression(cu, originalCode, toReplace, exprCode, java.util.List.of());
-    }
-
-    /**
-     * As above, additionally importing {@code importFqn} — for a snippet that names a type by its
-     * <em>simple</em> name ({@code Precision.TIGHT}). The fully-qualified alternative needs no import but puts
-     * {@code com.example.plugin.Precision.TIGHT} in the user's source, and these two read as
-     * documentation at the call site or they are not worth being types at all.
-     */
-    public static String replaceWithExpression(CompilationUnit cu, String originalCode,
-                                               Expression toReplace, String exprCode, String importFqn) {
-        return replaceWithExpression(cu, originalCode, toReplace, exprCode,
-                importFqn == null ? java.util.List.of() : java.util.List.of(importFqn));
-    }
-
-    /**
-     * As above with any number of imports, in <b>one</b> rewrite. A value written through the host's grammar
-     * can name several types — {@code new Rect(new Point(0, 0), …)} — and one rewrite per import would hand
-     * the second a node the first had already replaced.
-     */
-    public static String replaceWithExpression(CompilationUnit cu, String originalCode, Expression toReplace,
-                                               String exprCode, java.util.List<String> importFqns) {
         if (exprCode == null || exprCode.isBlank()) return originalCode;
         AST ast = cu.getAST();
         Expression copied = SourceParser.expression(ast, exprCode);
         if (copied == null) return originalCode;
         ASTRewrite rewriter = ASTRewrite.create(ast);
         rewriter.replace(toReplace, copied, null);
-        for (String importFqn : importFqns) {
-            if (importFqn != null && !importFqn.isBlank()) ImportManager.addImport(cu, rewriter, importFqn);
-        }
         return AstRewriteHelper.applyRewrite(rewriter, originalCode);
     }
 }

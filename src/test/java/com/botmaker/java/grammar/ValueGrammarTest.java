@@ -158,7 +158,7 @@ class ValueGrammarTest {
                 (org.eclipse.jdt.core.dom.ClassInstanceCreation) written.node();
         assertEquals("Color", creation.getType().toString());
         assertEquals(3, creation.arguments().size());
-        assertEquals(List.of("java.awt.Color"), written.imports());
+        assertEquals(List.of("java.awt.Color"), ImportsTesting.named(written));
         assertTrue(written.sameJava(java("new Color(255, 0, 0)")), "the same tree as the Java a person writes");
     }
 
@@ -244,7 +244,7 @@ class ValueGrammarTest {
     void aSpellingForAPersonsFileUsesSimpleNamesAndSaysWhatToImport() {
         JavaValue written = GRAMMAR.spell(ValueTypes.listOf(COLOR), List.of(Color.RED)).orElseThrow();
         assertEquals("List.of(new Color(255, 0, 0))", written.source());
-        assertEquals(java.util.Set.of("java.util.List", "java.awt.Color"), java.util.Set.copyOf(written.imports()));
+        assertEquals(java.util.Set.of("java.util.List", "java.awt.Color"), java.util.Set.copyOf(ImportsTesting.named(written)));
     }
 
     // ---- a type declared and never taken apart ---------------------------------------------------------
@@ -302,7 +302,7 @@ class ValueGrammarTest {
                 src(GRAMMAR.freshInitializer(Source.class)));
         JavaValue spelled = GRAMMAR.freshSpelling(Source.class).orElseThrow();
         assertEquals("ValueGrammarTest.Source.current()", spelled.source(), "a fresh call is written by the host");
-        assertEquals(List.of(ValueGrammarTest.class.getName()), spelled.imports());
+        assertEquals(List.of(ValueGrammarTest.class.getName()), ImportsTesting.named(spelled));
         assertEquals(Optional.of("java.util.List.of()"), src(GRAMMAR.freshInitializer(ValueTypes.listOf(COLOR))));
         assertTrue(GRAMMAR.freshInitializer(UNKNOWN).isEmpty(), "nothing invented");
         assertTrue(GRAMMAR.freshInitializer(new ValueTypes.BotClass("com.mybot.Box", List.of())).isEmpty());
@@ -459,7 +459,7 @@ class ValueGrammarTest {
 
         JavaValue composed = GRAMMAR.compose(list, List.of(java("\"a\""), java("\"b\""))).orElseThrow();
         assertEquals("List.of(\"a\", \"b\")", composed.source());
-        assertEquals(List.of("java.util.List"), composed.imports());
+        assertEquals(List.of("java.util.List"), ImportsTesting.named(composed));
         assertEquals(Optional.of("List.of()"), src(GRAMMAR.compose(list, List.of())));
         // A missing part declines rather than writing `of(, "b")`.
         assertTrue(GRAMMAR.compose(list, java.util.Arrays.asList(null, java("\"b\""))).isEmpty());
@@ -474,7 +474,7 @@ class ValueGrammarTest {
         JavaValue red = GRAMMAR.spell(COLOR, Color.RED).orElseThrow();
         JavaValue composed = GRAMMAR.compose(ValueTypes.listOf(COLOR), List.of(red)).orElseThrow();
         assertEquals("List.of(new Color(255, 0, 0))", composed.source());
-        assertEquals(java.util.Set.of("java.util.List", "java.awt.Color"), java.util.Set.copyOf(composed.imports()));
+        assertEquals(java.util.Set.of("java.util.List", "java.awt.Color"), java.util.Set.copyOf(ImportsTesting.named(composed)));
     }
 
     // ---- handing a value to an editor ------------------------------------------------------------------
@@ -485,15 +485,5 @@ class ValueGrammarTest {
         assertEquals(Optional.of(3), ValueGrammar.as(3, Integer.class));
         assertTrue(ValueGrammar.as(3, String.class).isEmpty());
         assertTrue(ValueGrammar.as(null, String.class).isEmpty());
-    }
-
-    // ---- imports -------------------------------------------------------------------------------------------
-
-    @Test
-    void aDeclarationImportsItsLeavesAndNotItsContainers() {
-        // A container is written fully qualified in a declaration; a leaf by its simple name.
-        assertEquals(List.of("java.time.Duration"), GRAMMAR.imports(ValueTypes.mapOf(DURATION, TEXT)));
-        assertEquals(List.of(), GRAMMAR.imports(ValueTypes.listOf(COUNT)));
-        assertEquals(List.of(), GRAMMAR.imports(TEXT));
     }
 }

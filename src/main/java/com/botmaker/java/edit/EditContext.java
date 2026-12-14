@@ -9,6 +9,7 @@ import com.botmaker.java.types.ProjectAnalyzer;
 import com.botmaker.java.types.ResolvedType;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 
 import java.util.function.UnaryOperator;
@@ -68,9 +69,9 @@ public record EditContext(AST ast, CompilationUnit cu, ASTRewrite rewriter,
         ImportManager.addImport(cu, rewriter, type);
     }
 
-    /** Imports a fully-qualified name. */
-    public void addImport(String qualifiedName) {
-        ImportManager.addImport(cu, rewriter, qualifiedName);
+    /** Imports the class {@code name} names, a node handed over ({@code JavaValue.imports}), copied in. */
+    public void addImport(Name name) {
+        ImportManager.addImport(cu, rewriter, name);
     }
 
     /** Imports {@code type}, using its FQN when it carries one and resolving its simple name otherwise. */

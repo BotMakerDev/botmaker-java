@@ -9,6 +9,7 @@ import org.eclipse.jdt.core.dom.ASTMatcher;
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.Name;
 
 import java.util.Collection;
 import java.util.List;
@@ -28,19 +29,20 @@ import java.util.Optional;
  * for nothing else: a built node is shown as the formatter lays it out, and an expression kept from a file as
  * its author wrote it.
  *
- * @param imports canonical names of the classes {@code node} writes by simple name, first reached first — each
- *                taken from a {@link Class} or a declaration's own name, never read out of text
+ * @param imports the classes {@code node} writes by simple name, first reached first, each its {@link Name} node
+ *                ({@link ImportNodes}) — taken from a {@link Class}, a binding or a declaration's own name, never read
+ *                out of text
  */
-public record JavaValue(Expression node, List<String> imports, String source) {
+public record JavaValue(Expression node, List<Name> imports, String source) {
 
     public JavaValue {
         Objects.requireNonNull(node, "node");
-        imports = imports == null ? List.of() : List.copyOf(imports);
+        imports = imports == null ? List.of() : ImportNodes.distinct(imports);
         source = source == null ? "" : source;
     }
 
     /** A node the host built, shown as the formatter lays it out. */
-    public static JavaValue built(Expression node, Collection<String> imports) {
+    public static JavaValue built(Expression node, Collection<? extends Name> imports) {
         return new JavaValue(node, List.copyOf(imports),
                 SourceFormatter.expression(JavaLevel.of(node), node.toString()));
     }

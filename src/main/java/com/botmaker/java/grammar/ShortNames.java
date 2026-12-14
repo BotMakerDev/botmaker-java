@@ -50,7 +50,7 @@ public final class ShortNames {
      */
     public static JavaValue imported(JavaValue value, Collection<String> botTypes) {
         Map<String, String> imported = new LinkedHashMap<>();
-        for (String each : value.imports()) imported.put(simple(each), each);
+        for (Name each : value.imports()) imported.put(ImportNodes.simple(each), each.getFullyQualifiedName());
         Map<String, String> bot = new HashMap<>();
         Set<String> shared = new LinkedHashSet<>();
         for (String canonical : botTypes) {
@@ -61,7 +61,7 @@ public final class ShortNames {
         shared.forEach(bot::remove);
 
         Expression node = JavaLevel.copy(JavaLevel.of(value.node()).newAst(), value.node());
-        Set<String> imports = new LinkedHashSet<>(value.imports());
+        List<Name> imports = new ArrayList<>(value.imports());
         List<QualifiedName> full = new ArrayList<>();
         node.accept(new ASTVisitor() {
             @Override
@@ -86,18 +86,19 @@ public final class ShortNames {
             if (name == node) node = now;
             else replace(name, now);
         }
-        imports.addAll(imported.values());
+        for (String canonical : imported.values()) ImportNodes.add(imports, node.getAST().newName(canonical));
         // Shown as written while nothing in it moved; a name made short is shown short.
-        return full.isEmpty() ? new JavaValue(node, List.copyOf(imports), value.source())
+        return full.isEmpty() ? new JavaValue(node, imports, value.source())
                 : JavaValue.built(node, imports);
     }
 
     /**
      * {@code node}, a tree not yet in a file, with each full class name ({@code com.x.Type}, as
      * {@link #imported} reads one) written {@code Type} where {@code free} says that simple name may stand for it,
-     * each such class handed to {@code imports}. Changed in place; the root is answered, since it may be replaced.
+     * each such class handed to {@code imports}, the full name taken out of the tree. Changed in place; the root is
+     * answered, since it may be replaced.
      */
-    public static Expression shortened(Expression node, Predicate<String> free, Consumer<String> imports) {
+    public static Expression shortened(Expression node, Predicate<String> free, Consumer<Name> imports) {
         List<QualifiedName> full = new ArrayList<>();
         node.accept(new ASTVisitor() {
             @Override
@@ -112,10 +113,10 @@ public final class ShortNames {
         });
         Expression root = node;
         for (QualifiedName name : full) {
-            imports.accept(name.getFullyQualifiedName());
             SimpleName now = node.getAST().newSimpleName(name.getName().getIdentifier());
             if (name == root) root = now;
             else replace(name, now);
+            imports.accept(name);
         }
         return root;
     }
@@ -138,10 +139,10 @@ public final class ShortNames {
                 }
             }
         });
-        Map<String, String> hidden = new HashMap<>();
-        for (String each : value.imports()) {
-            String own = declared.get(simple(each));
-            if (own != null && !own.equals(each)) hidden.put(simple(each), each);
+        Map<String, Name> hidden = new HashMap<>();
+        for (Name each : value.imports()) {
+            String own = declared.get(ImportNodes.simple(each));
+            if (own != null && !own.equals(each.getFullyQualifiedName())) hidden.put(ImportNodes.simple(each), each);
         }
         if (hidden.isEmpty()) return value;
 
@@ -158,12 +159,11 @@ public final class ShortNames {
             }
         });
         for (SimpleName name : written) {
-            Name full = node.getAST().newName(hidden.get(name.getIdentifier()));
+            Name full = JavaLevel.copy(node.getAST(), hidden.get(name.getIdentifier()));
             if (name == node) node = full;
             else replace(name, full);
         }
-        List<String> imports = new ArrayList<>(value.imports());
-        imports.removeAll(hidden.values());
+        List<Name> imports = value.imports().stream().filter(each -> !hidden.containsValue(each)).toList();
         return JavaValue.built(node, imports);
     }
 

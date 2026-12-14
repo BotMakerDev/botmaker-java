@@ -491,14 +491,6 @@ public final class ValueGrammar {
         return writer.fresh(type, names).map(names::value);
     }
 
-    /**
-     * The classes a file <em>declaring</em> a field of this type imports, in the order they are first
-     * reached — what {@link ValueTypes#sourceName} names by its simple name.
-     */
-    public List<String> imports(Type type) {
-        return ValueTypes.imports(type);
-    }
-
     // ---- handing a value to a plugin -------------------------------------------------------------------
 
     /**

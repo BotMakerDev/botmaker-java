@@ -3,6 +3,7 @@
 
 package com.botmaker.java.grammar.expr;
 
+import com.botmaker.java.grammar.ImportsTesting;
 import com.botmaker.java.grammar.JavaValue;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.plugin.api.value.Expr;
@@ -54,7 +55,7 @@ class ExprListTest {
 
         JavaValue written = write(built, null);
         assertEquals("Do.press(Pictures.OK).after(List.of(Do.press(Pictures.OK)))", written.source());
-        assertTrue(written.imports().contains("java.util.List"), written.imports().toString());
+        assertTrue(ImportsTesting.named(written).contains("java.util.List"), written.imports().toString());
         assertEquals(1, ((Expr<Do>) built).args(AFTER).getFirst().elements().size());
     }
 }

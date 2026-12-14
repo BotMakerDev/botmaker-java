@@ -5,6 +5,7 @@ package com.botmaker.java.index;
 
 import com.botmaker.java.grammar.BotAnnotation;
 import com.botmaker.java.grammar.BotNames;
+import com.botmaker.java.grammar.ImportNodes;
 import com.botmaker.java.grammar.JavaValue;
 import com.botmaker.java.grammar.ParamDeclarations;
 import com.botmaker.java.grammar.SourceNode;
@@ -481,7 +482,7 @@ public final class PoolReader {
             AST ast = JavaLevel.LATEST.newAst();
             QualifiedName written = ast.newQualifiedName(ast.newName(path.toArray(String[]::new)),
                     ast.newSimpleName(field.getName()));
-            return JavaValue.built(written, List.of(top.getQualifiedName()));
+            return JavaValue.built(written, ImportNodes.named(ast, top.getBinaryName()).stream().toList());
         }
 
         /** The {@code static final} field {@code expression} names, or null. */
@@ -520,8 +521,9 @@ public final class PoolReader {
      * The classes {@code expression} writes by simple name, by their outermost class: what an element needs imported
      * wherever it is written.
      */
-    private static List<String> importsOf(Expression expression) {
-        Set<String> out = new LinkedHashSet<>();
+    private static List<Name> importsOf(Expression expression) {
+        AST ast = JavaLevel.LATEST.newAst();
+        List<Name> out = new ArrayList<>();
         expression.accept(new ASTVisitor() {
             @Override
             public boolean visit(SimpleName name) {
@@ -536,7 +538,7 @@ public final class PoolReader {
                 if (name.resolveBinding() instanceof ITypeBinding type && !type.isPrimitive()) {
                     ITypeBinding top = type.getErasure();
                     while (top.getDeclaringClass() != null) top = top.getDeclaringClass();
-                    out.add(top.getQualifiedName());
+                    ImportNodes.named(ast, top.getBinaryName()).ifPresent(imported -> ImportNodes.add(out, imported));
                 }
                 return false;
             }

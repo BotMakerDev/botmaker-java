@@ -3,17 +3,22 @@
 
 package com.botmaker.java.edit;
 
+import com.botmaker.java.grammar.ImportNodes;
 import com.botmaker.java.parse.BotParser;
+import com.botmaker.java.parse.JavaLevel;
 import com.botmaker.java.parse.SourceSet;
 import com.botmaker.java.types.ProjectAnalyzer;
 import com.botmaker.java.types.ResolvedType;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.Name;
+import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -142,7 +147,66 @@ public class ImportManager {
      */
     public static void addImport(CompilationUnit cu, ASTRewrite rewriter, Class<?> type) {
         if (type == null) return;
-        addImport(cu, rewriter, type.getCanonicalName());
+        addQualified(cu, rewriter, type.getCanonicalName());
+    }
+
+    /**
+     * Imports the class {@code name} names, the node a value or the grammar handed over ({@code JavaValue.imports},
+     * {@code ImportNodes}): copied into {@code cu}'s tree, never read as text. Nothing for a simple name, a class in
+     * {@code java.lang} or {@code cu}'s package, or one {@code cu} or this rewrite imports already.
+     */
+    public static void addImport(CompilationUnit cu, ASTRewrite rewriter, Name name) {
+        if (cu == null || !(name instanceof QualifiedName qualified) || skipped(cu, qualified)) return;
+        ListRewrite listRewrite = rewriter.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY);
+        for (Object queued : listRewrite.getRewrittenList()) {
+            ImportDeclaration imp = (ImportDeclaration) queued;
+            if (!imp.isOnDemand() && ImportNodes.same(imp.getName(), name)) return;
+        }
+        ImportDeclaration newImport = cu.getAST().newImportDeclaration();
+        newImport.setName(JavaLevel.copy(cu.getAST(), name));
+        listRewrite.insertLast(newImport, null);
+    }
+
+    /** Each of {@code names}, as {@link #addImport(CompilationUnit, ASTRewrite, Name)}. */
+    public static void addImports(CompilationUnit cu, ASTRewrite rewriter, Collection<? extends Name> names) {
+        for (Name each : names) addImport(cu, rewriter, each);
+    }
+
+    /**
+     * {@link #addImport(CompilationUnit, ASTRewrite, Name)}, first removing each single import of another type by the
+     * same simple name (2026-11-29), for a write that replaces a whole value the host owns, a plugin's: the value
+     * names the type as the plugin declares it now, so an import left from a package the plugin moved it out of could
+     * only collide. Done before the already-imported check, so a file that holds both already loses the old one too.
+     * Not for code the user writes, whose other lines may still mean the old type.
+     */
+    public static void addImportReplacing(CompilationUnit cu, ASTRewrite rewriter, Name name) {
+        if (cu == null || !(name instanceof QualifiedName qualified)) return;
+        if (!implicit(cu, qualified.getQualifier())) {
+            ListRewrite listRewrite = rewriter.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY);
+            for (Object queued : listRewrite.getRewrittenList()) {
+                ImportDeclaration imp = (ImportDeclaration) queued;
+                if (imp.isOnDemand() || imp.isStatic() || ImportNodes.same(imp.getName(), name)) continue;
+                if (ImportNodes.simple(imp.getName()).equals(ImportNodes.simple(name))) listRewrite.remove(imp, null);
+            }
+        }
+        addImport(cu, rewriter, name);
+    }
+
+    /** Whether {@code cu} needs no import of a class in {@code pkg}: {@code java.lang}, or its own package. */
+    private static boolean implicit(CompilationUnit cu, Name pkg) {
+        return pkg.getFullyQualifiedName().equals("java.lang")
+                || cu.getPackage() != null && ImportNodes.same(cu.getPackage().getName(), pkg);
+    }
+
+    /** Whether {@code cu} needs no import of {@code name}: implicit, or imported by name or by its package's star. */
+    private static boolean skipped(CompilationUnit cu, QualifiedName name) {
+        if (implicit(cu, name.getQualifier())) return true;
+        for (Object each : cu.imports()) {
+            ImportDeclaration imp = (ImportDeclaration) each;
+            if (imp.isStatic()) continue;
+            if (ImportNodes.same(imp.getName(), imp.isOnDemand() ? name.getQualifier() : name)) return true;
+        }
+        return false;
     }
 
     /**
@@ -168,10 +232,8 @@ public class ImportManager {
     //
     // This was the last thing in Studio that named the SDK's picture-naming class.
 
-    /**
-     * Raw add import (expects FQN).
-     */
-    public static void addImport(CompilationUnit cu, ASTRewrite rewriter, String binaryOrCanonicalName) {
+    /** A class's import by the name a {@link Class} or a {@link ResolvedType} gave, binary or canonical. */
+    private static void addQualified(CompilationUnit cu, ASTRewrite rewriter, String binaryOrCanonicalName) {
         String qualifiedClassName = importable(binaryOrCanonicalName);
         if (cu == null || qualifiedClassName == null || !qualifiedClassName.contains(".")) {
             return;
@@ -180,37 +242,6 @@ public class ImportManager {
             return;
         }
         addImportInternal(cu, rewriter, qualifiedClassName);
-    }
-
-    /**
-     * {@link #addImport(CompilationUnit, ASTRewrite, String)}, first removing each single import of another type by
-     * the same simple name (2026-11-29), for a write that replaces a whole value the host owns, a plugin's: the value
-     * names the type as the plugin declares it now, so an import left from a package the plugin moved it out of could
-     * only collide. Done before the already-imported check, so a file that holds both already loses the old one too.
-     * Not for code the user writes, whose other lines may still mean the old type.
-     */
-    public static void addImportReplacing(CompilationUnit cu, ASTRewrite rewriter, String binaryOrCanonicalName) {
-        String qualifiedClassName = importable(binaryOrCanonicalName);
-        if (cu == null || qualifiedClassName == null || !qualifiedClassName.contains(".")) return;
-        removeClashes(cu, rewriter, qualifiedClassName);
-        addImport(cu, rewriter, qualifiedClassName);
-    }
-
-    /** A type the file needs no import for (its own package, {@code java.lang}) removes nothing. */
-    private static void removeClashes(CompilationUnit cu, ASTRewrite rewriter, String qualifiedClassName) {
-        String targetPackage = packageOf(qualifiedClassName);
-        if (targetPackage.isEmpty() || targetPackage.equals("java.lang")) return;
-        if (cu.getPackage() != null && cu.getPackage().getName().getFullyQualifiedName().equals(targetPackage)) return;
-        String simpleName = qualifiedClassName.substring(qualifiedClassName.lastIndexOf('.') + 1);
-        ListRewrite listRewrite = rewriter.getListRewrite(cu, CompilationUnit.IMPORTS_PROPERTY);
-        for (Object queued : listRewrite.getRewrittenList()) {
-            ImportDeclaration imp = (ImportDeclaration) queued;
-            if (imp.isOnDemand() || imp.isStatic()) continue;
-            String name = imp.getName().getFullyQualifiedName();
-            if (!name.equals(qualifiedClassName) && name.substring(name.lastIndexOf('.') + 1).equals(simpleName)) {
-                listRewrite.remove(imp, null);
-            }
-        }
     }
 
     /**

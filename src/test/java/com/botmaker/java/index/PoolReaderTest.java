@@ -4,6 +4,7 @@
 package com.botmaker.java.index;
 
 import com.botmaker.java.grammar.BotNames;
+import com.botmaker.java.grammar.ImportsTesting;
 import com.botmaker.java.grammar.JavaValue;
 import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.ValueTypes;
@@ -136,7 +137,7 @@ class PoolReaderTest {
                 "public Pool<Hero> leaders() { return Pool.of(Hero.ARIA, Hero.BRAM).fills(Farm::leader); }",
                 "public Pool<Integer> levels() { return Pool.of(1, 2, 3).fills(Farm::level); }");
         assertEquals(List.of("Hero.ARIA", "Hero.BRAM"), written(pools.get(0)));
-        assertEquals(List.of("com.bot.Hero"), pools.get(0).elements().getFirst().imports());
+        assertEquals(List.of("com.bot.Hero"), ImportsTesting.named(pools.get(0).elements().getFirst()));
         assertEquals(new ValueTypes.BotClass("com.bot.Hero", List.of()), pools.get(0).fills().orElseThrow().element());
         assertTrue(pools.get(1).reads(), pools.get(1).problem());
         assertEquals("()I", pools.get(1).fills().orElseThrow().descriptor());
@@ -237,7 +238,7 @@ class PoolReaderTest {
         assertTrue(pools.get(3).problem().contains("takes 4 of 3"), pools.get(3).problem());
         assertTrue(pools.get(4).reads(), pools.get(4).problem());
         assertEquals(List.of("Hero.CYRA"), written(pools.get(4)), "a constant is written with its class");
-        assertEquals(List.of("com.bot.Hero"), pools.get(4).elements().getFirst().imports());
+        assertEquals(List.of("com.bot.Hero"), ImportsTesting.named(pools.get(4).elements().getFirst()));
     }
 
     @Test

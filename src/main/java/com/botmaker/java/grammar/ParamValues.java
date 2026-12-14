@@ -29,10 +29,9 @@ import org.eclipse.text.edits.TextEdit;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * One parameter's value written into its group's source, for every host that writes one: Studio's Parameters window
@@ -170,21 +169,25 @@ public final class ParamValues {
         return param == null ? "Param" : param.getTypeName().getFullyQualifiedName();
     }
 
-    private static void addImports(CompilationUnit unit, ASTRewrite rewrite, List<String> imports) {
-        Set<String> present = new HashSet<>();
+    private static void addImports(CompilationUnit unit, ASTRewrite rewrite, List<Name> imports) {
+        List<Name> present = new ArrayList<>();
         for (Object each : unit.imports()) {
             ImportDeclaration declared = (ImportDeclaration) each;
-            if (!declared.isOnDemand() && !declared.isStatic()) present.add(declared.getName().getFullyQualifiedName());
+            if (!declared.isOnDemand() && !declared.isStatic()) present.add(declared.getName());
         }
-        String ownPackage = unit.getPackage() == null ? "" : unit.getPackage().getName().getFullyQualifiedName();
+        Name ownPackage = unit.getPackage() == null ? null : unit.getPackage().getName();
         AST ast = unit.getAST();
         ListRewrite list = rewrite.getListRewrite(unit, CompilationUnit.IMPORTS_PROPERTY);
-        for (String name : imports) {
-            int dot = name.lastIndexOf('.');
-            String packageOf = dot < 0 ? "" : name.substring(0, dot);
-            if (dot < 0 || packageOf.equals("java.lang") || packageOf.equals(ownPackage) || !present.add(name)) continue;
+        for (Name name : imports) {
+            if (!(name instanceof QualifiedName qualified) || ImportNodes.contains(present, name)) continue;
+            Name packageOf = qualified.getQualifier();
+            if (packageOf.getFullyQualifiedName().equals("java.lang")
+                    || ownPackage != null && ImportNodes.same(packageOf, ownPackage)) {
+                continue;
+            }
+            present.add(name);
             ImportDeclaration added = ast.newImportDeclaration();
-            added.setName(ast.newName(name));
+            added.setName(JavaLevel.copy(ast, name));
             list.insertLast(added, null);
         }
     }

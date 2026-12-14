@@ -4,9 +4,11 @@
 package com.botmaker.java.grammar;
 
 import com.botmaker.java.parse.BotParser;
+import org.eclipse.jdt.core.dom.Name;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -18,7 +20,12 @@ class ShortNamesTest {
 
     private static JavaValue imported(String source, String... imports) {
         JavaValue kept = JavaValue.parse(source).orElseThrow();
-        return ShortNames.imported(new JavaValue(kept.node(), List.of(imports), kept.source()), BOT);
+        List<Name> names = Stream.of(imports).map(kept.node().getAST()::newName).toList();
+        return ShortNames.imported(new JavaValue(kept.node(), names, kept.source()), BOT);
+    }
+
+    private static List<String> named(JavaValue value) {
+        return value.imports().stream().map(Name::getFullyQualifiedName).toList();
     }
 
     @Test
@@ -28,7 +35,7 @@ class ShortNamesTest {
         assertEquals("Flow.activity(Activities.Research.class,Research::body)", written.node().toString());
         // Flow is the SDK's, as the value imports it, though the bot has a Flow of its own.
         assertEquals(List.of("com.botmaker.sdk.api.flow.Flow", "com.bot.plugins.sdk.Activities", "com.bot.Research"),
-                written.imports());
+                named(written));
     }
 
     @Test
@@ -37,7 +44,7 @@ class ShortNamesTest {
                 + "com.botmaker.sdk.api.flow.ActivityBody.none())");
         assertEquals("Flow.activity(Activities.Research.class,ActivityBody.none())", written.node().toString());
         assertEquals(List.of("com.bot.Flow", "com.bot.plugins.sdk.Activities", "com.botmaker.sdk.api.flow.ActivityBody"),
-                written.imports());
+                named(written));
     }
 
     @Test
@@ -52,7 +59,7 @@ class ShortNamesTest {
     void aNameTakenByAnotherClassStaysFull() {
         JavaValue written = imported("other.Research.go(com.x.Research::body)", "com.y.Research");
         assertEquals("other.Research.go(com.x.Research::body)", written.node().toString());
-        assertEquals(List.of("com.y.Research"), written.imports());
+        assertEquals(List.of("com.y.Research"), named(written));
     }
 
     /**
@@ -68,7 +75,7 @@ class ShortNamesTest {
         JavaValue fitted = ShortNames.fittedTo(value, unit);
         assertEquals("Pick.where(Shapes.Row::email,com.botmaker.sdk.api.signin.Account::login)",
                 fitted.node().toString());
-        assertEquals(List.of("com.botmaker.sdk.api.screens.Pick"), fitted.imports());
+        assertEquals(List.of("com.botmaker.sdk.api.screens.Pick"), named(fitted));
         assertEquals(value, ShortNames.fittedTo(value, BotParser.syntax("package com.bot; class Other {}")),
                 "a file that hides nothing takes the value as it is");
     }

@@ -101,7 +101,7 @@ class InterfaceValuesTest {
         JavaValue fresh = GRAMMAR.freshSpelling(PLACE).orElseThrow();
 
         assertTrue(fresh.source().endsWith(".here()"), fresh.source());
-        assertEquals(List.of(JavaNames.importName(Place.class)), fresh.imports());
+        assertEquals(List.of(JavaNames.importName(Place.class)), ImportsTesting.named(fresh));
         assertEquals(owner() + ".here()", GRAMMAR.freshInitializer(PLACE).orElseThrow().source());
     }
 }

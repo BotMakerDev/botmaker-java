@@ -4,11 +4,11 @@
 package com.botmaker.java.grammar;
 
 import org.eclipse.jdt.core.dom.AST;
+import org.eclipse.jdt.core.dom.Name;
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -20,26 +20,30 @@ class BotClassNameTest {
 
     private static final AST AST_ = AST.newAST(AST.getJLSLatest(), false);
 
+    private static List<String> named(List<Name> imports) {
+        return imports.stream().map(Name::getFullyQualifiedName).toList();
+    }
+
     @Test
     void aMemberTypeIsWrittenByItsOuterTypeWhichIsImported() {
-        Set<String> imports = new LinkedHashSet<>();
+        List<Name> imports = new ArrayList<>();
         assertEquals("Activities.Research",
                 ValueTypes.botName(AST_, "com.firestone.plugins.sdk.Activities.Research", imports)
                         .getFullyQualifiedName());
-        assertEquals(Set.of("com.firestone.plugins.sdk.Activities"), imports);
+        assertEquals(List.of("com.firestone.plugins.sdk.Activities"), named(imports));
     }
 
     @Test
     void aTopLevelTypeIsWrittenByItsSimpleName() {
-        Set<String> imports = new LinkedHashSet<>();
+        List<Name> imports = new ArrayList<>();
         assertEquals("Point", ValueTypes.botName(AST_, "com.example.bot.Point", imports).getFullyQualifiedName());
-        assertEquals(Set.of("com.example.bot.Point"), imports);
+        assertEquals(List.of("com.example.bot.Point"), named(imports));
     }
 
     @Test
     void aNameWithNoPackageIsWrittenAsItIs() {
-        Set<String> imports = new LinkedHashSet<>();
+        List<Name> imports = new ArrayList<>();
         assertEquals("Subject.Outcomes", ValueTypes.botName(AST_, "Subject.Outcomes", imports).getFullyQualifiedName());
-        assertEquals(List.of(), List.copyOf(imports));
+        assertEquals(List.of(), imports);
     }
 }

@@ -197,7 +197,7 @@ public final class ValueTypes {
     /**
      * How a declaration writes {@code type} — {@code Duration}, {@code java.util.Map<String, Point>}.
      *
-     * <p>A class is spelled by its simple name, and its import is {@link #imports}' answer. A host container is
+     * <p>A class is spelled by its simple name, and its import is what {@link #node} adds. A host container is
      * written fully qualified, so a caller composing a declaration never needs an import for it. Primitives are
      * boxed inside angle brackets and only there.
      */
@@ -227,7 +227,7 @@ public final class ValueTypes {
      * simple name and adding what that needs to {@code imports}. Empty for a type with an unknown leaf
      * anywhere, which nothing writes.
      */
-    public static Optional<org.eclipse.jdt.core.dom.Type> node(AST ast, Type type, Set<String> imports) {
+    public static Optional<org.eclipse.jdt.core.dom.Type> node(AST ast, Type type, List<Name> imports) {
         return switch (type) {
             case Class<?> cls when cls.isPrimitive() -> Optional.of(ast.newPrimitiveType(
                     org.eclipse.jdt.core.dom.PrimitiveType.toCode(cls.getName())));
@@ -247,7 +247,7 @@ public final class ValueTypes {
 
     /** {@code ?}, {@code ? extends Outcome} or {@code ? super Point}; empty when its bound has no node. */
     private static Optional<org.eclipse.jdt.core.dom.Type> wildcard(AST ast, java.lang.reflect.WildcardType wildcard,
-                                                                    Set<String> imports) {
+                                                                    List<Name> imports) {
         org.eclipse.jdt.core.dom.WildcardType out = ast.newWildcardType();
         Type[] lower = wildcard.getLowerBounds();
         Type[] upper = wildcard.getUpperBounds();
@@ -260,7 +260,7 @@ public final class ValueTypes {
     }
 
     private static Optional<org.eclipse.jdt.core.dom.Type> generic(AST ast, org.eclipse.jdt.core.dom.Type raw,
-                                                                   List<Type> arguments, Set<String> imports) {
+                                                                   List<Type> arguments, List<Name> imports) {
         if (arguments.isEmpty()) return Optional.of(raw);
         org.eclipse.jdt.core.dom.ParameterizedType out = ast.newParameterizedType(raw);
         for (Type argument : arguments) {
@@ -277,9 +277,8 @@ public final class ValueTypes {
     }
 
     /** {@code cls} by its simple name, its import added — nothing added for a primitive or {@code java.lang}. */
-    static Name name(AST ast, Class<?> cls, Set<String> imports) {
-        String importName = JavaNames.importName(cls);
-        if (!importName.isEmpty()) imports.add(importName);
+    static Name name(AST ast, Class<?> cls, List<Name> imports) {
+        ImportNodes.of(ast, cls).ifPresent(imported -> ImportNodes.add(imports, imported));
         return ast.newName(JavaNames.simple(cls));
     }
 
@@ -288,30 +287,15 @@ public final class ValueTypes {
      * {@code com.bot.plugins.sdk.Activities.Research}. The package ends before the first capitalised name, as the
      * bot's packages are lowercase; a name with no such split is written as it is (2026-10-13).
      */
-    static Name botName(AST ast, String canonical, Set<String> imports) {
+    static Name botName(AST ast, String canonical, List<Name> imports) {
         String[] parts = canonical.split("\\.");
         int outer = 0;
         while (outer < parts.length && (parts[outer].isEmpty() || !Character.isUpperCase(parts[outer].charAt(0)))) {
             outer++;
         }
         if (outer == 0 || outer == parts.length) return ast.newName(canonical);
-        imports.add(String.join(".", Arrays.copyOfRange(parts, 0, outer + 1)));
+        ImportNodes.add(imports, ast.newName(Arrays.copyOfRange(parts, 0, outer + 1)));
         return ast.newName(String.join(".", Arrays.copyOfRange(parts, outer, parts.length)));
-    }
-
-    /** The class a file declaring a field of {@code type} imports for each class in it, first reached first. */
-    public static List<String> imports(Type type) {
-        List<String> out = new ArrayList<>();
-        collect(type, out);
-        return List.copyOf(out);
-    }
-
-    private static void collect(Type type, List<String> out) {
-        if (type instanceof Class<?> cls) {
-            String name = JavaNames.importName(cls);
-            if (!name.isEmpty() && !out.contains(name)) out.add(name);
-        }
-        for (Type argument : arguments(type)) collect(argument, out);
     }
 
     private static String typeArguments(List<Type> arguments, boolean whole) {

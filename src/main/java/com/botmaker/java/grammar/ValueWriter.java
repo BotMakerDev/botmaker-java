@@ -22,11 +22,10 @@ import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -56,7 +55,7 @@ final class ValueWriter {
         /** A value is written detached, at the newest Java; it takes the bot's level when copied into its tree. */
         final AST ast = JavaLevel.LATEST.newAst();
         private final boolean qualified;
-        private final Set<String> imports = new LinkedHashSet<>();
+        private final List<Name> imports = new ArrayList<>();
         private final BotNames bot;
         /** Whether a {@code String} is never taken for Java a type crosses as: the write of a run's own value. */
         final boolean dataOnly;
@@ -85,7 +84,7 @@ final class ValueWriter {
         Optional<Expression> botName(Object value) {
             if (bot == BotNames.NONE || value == null) return Optional.empty();
             return bot.spell(value).map(spelled -> {
-                imports.addAll(spelled.imports());
+                addAll(spelled.imports());
                 return spelled.copyInto(ast);
             });
         }
@@ -95,8 +94,8 @@ final class ValueWriter {
             return ValueTypes.name(ast, type, imports);
         }
 
-        void addAll(List<String> more) {
-            imports.addAll(more);
+        void addAll(List<Name> more) {
+            more.forEach(each -> ImportNodes.add(imports, each));
         }
 
         JavaValue value(Expression node) {
@@ -270,7 +269,7 @@ final class ValueWriter {
             }
 
             @Override
-            public void imported(List<String> more) {
+            public void imported(List<Name> more) {
                 names.addAll(more);
             }
         };

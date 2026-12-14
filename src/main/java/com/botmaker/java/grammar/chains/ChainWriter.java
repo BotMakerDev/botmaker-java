@@ -54,7 +54,7 @@ public final class ChainWriter {
         Optional<Expression> argument(Type type, Object value);
 
         /** Records {@code names}, classes a part copied as written needs imported where it is written. */
-        default void imported(List<String> names) {
+        default void imported(List<Name> names) {
         }
     }
 

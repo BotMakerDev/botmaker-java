@@ -6,8 +6,8 @@ package com.botmaker.java.grammar;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static com.botmaker.java.parse.JavaLevel.LATEST;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +35,7 @@ class ParamValuesTest {
 
     private static JavaValue value(String source, String... imports) {
         JavaValue parsed = JavaValue.parse(source).orElseThrow();
-        return new JavaValue(parsed.node(), List.of(imports), source);
+        return new JavaValue(parsed.node(), Stream.of(imports).map(parsed.node().getAST()::newName).toList(), source);
     }
 
     @Test

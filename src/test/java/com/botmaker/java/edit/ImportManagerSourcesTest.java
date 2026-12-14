@@ -52,7 +52,7 @@ class ImportManagerSourcesTest {
         String source = "package com.bot;\nimport com.old.Where;\nimport java.util.List;\nclass Here {}\n";
         CompilationUnit here = BotParser.syntax(source);
         ASTRewrite rewriter = ASTRewrite.create(here.getAST());
-        ImportManager.addImportReplacing(here, rewriter, "com.now.Where");
+        ImportManager.addImportReplacing(here, rewriter, here.getAST().newName("com.now.Where"));
         List<String> imports = BotParser.syntax(AstRewriteHelper.applyRewrite(rewriter, source)).imports().stream()
                 .map(each -> each.toString().strip()).toList();
 
@@ -61,7 +61,7 @@ class ImportManagerSourcesTest {
         String both = "package com.bot;\nimport com.old.Where;\nimport com.now.Where;\nclass Here {}\n";
         CompilationUnit twice = BotParser.syntax(both);
         ASTRewrite healing = ASTRewrite.create(twice.getAST());
-        ImportManager.addImportReplacing(twice, healing, "com.now.Where");
+        ImportManager.addImportReplacing(twice, healing, twice.getAST().newName("com.now.Where"));
         assertEquals(List.of("import com.now.Where;"), BotParser.syntax(AstRewriteHelper.applyRewrite(healing, both))
                 .imports().stream().map(each -> each.toString().strip()).toList());
     }
@@ -72,7 +72,7 @@ class ImportManagerSourcesTest {
         String source = "package com.bot;\nimport java.util.List;\nclass Here {}\n";
         CompilationUnit here = BotParser.syntax(source);
         ASTRewrite rewriter = ASTRewrite.create(here.getAST());
-        ImportManager.addImport(here, rewriter, "java.awt.List");
+        ImportManager.addImport(here, rewriter, here.getAST().newName("java.awt.List"));
         assertEquals(List.of("import java.util.List;", "import java.awt.List;"),
                 BotParser.syntax(AstRewriteHelper.applyRewrite(rewriter, source)).imports().stream()
                         .map(each -> each.toString().strip()).toList());

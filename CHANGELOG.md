@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **An import is a node** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 11, the user's call):
+  `JavaValue.imports()`, `ValueWriter.Names`, `ValueTypes.node`, `ChainWriter.Spelling.imported` and `HostExpr`'s
+  `Constant`, `Parameter` and `MethodRef` carry JDT `Name`s, compared as trees; `ImportManager.addImport` takes a
+  `Name` (copied into the file's tree) or a `Class`, its `String` form gone. `grammar.ImportNodes` builds one from a
+  `Class` (`of`, `all`) or, at an edge only, from a binding's or class file's name (`named`), and compares them.
+  `ValueGrammar.imports(Type)` and `ValueTypes.imports(Type)` are gone: `ValueTypes.node` collects them.
+
 - **Nothing reads recorded calls** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 9): `ExpressionReader`
   drops the `Chains.woven` and `$named` cases, `ChainWriter` keeps only the edit of an old tree from an `Expr`'s
   pieces, and `ChainReader` reads a bot's chain by calling its methods, overloads tried strict first, a link that
