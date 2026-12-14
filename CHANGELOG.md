@@ -5,7 +5,7 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-14
 
 - **A step before a `then` is read** (2026-12-14): `HostExpr.has` and `args` find a step on a type the chain passed
   through, `Need.when(fact).has(a, b)` read for `has`'s arguments on the `Condition` it answers; a method of such a type
@@ -174,6 +174,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   offered whatever a bot's plugins, since calling a bot is bot-api's, not a plugin's.
 - **`ShortNames.fittedTo(value, unit)`** (2026-12-01): a value as it may be written into one file, each class it
   imports whose simple name the file declares a type of, a member type too, written in full and not imported.
+
+### Changed
+
+- Built against botmaker-studio-api 0.23.0 (was 0.22.0).
 
 ## [0.5.0] — 2026-11-30
 
