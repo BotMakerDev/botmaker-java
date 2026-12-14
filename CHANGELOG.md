@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **A step before a `then` is read** (2026-12-14): `HostExpr.has` and `args` find a step on a type the chain passed
+  through, `Need.when(fact).has(a, b)` read for `has`'s arguments on the `Condition` it answers; a method of such a type
+  it does not call is absent. An edit still takes only a step of the expression's own type.
+
 - **`HostExpr.all` and `is`** (2026-12-14, plan `2026-12-14-tools-read-expr-parts.md` phase 2): every part of a kind
   is found through a chain's base and arguments and a supplier's body; whether an expression is a kind is told by
   its calls as written before its value, the check `as` already made.

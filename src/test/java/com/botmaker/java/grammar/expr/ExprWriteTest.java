@@ -20,6 +20,7 @@ import static com.botmaker.java.grammar.expr.ExprTesting.read;
 import static com.botmaker.java.grammar.expr.ExprTesting.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** An expression written back over the tree it was read from: only what changed is written. */
@@ -108,6 +109,23 @@ class ExprWriteTest {
         assertEquals(ExprTesting.OK, picture.value());
         String written = "Do.press(Pictures.OK).picture()";
         assertEquals(written, write(read(written, Do.Picture.class), written).source());
+    }
+
+    /**
+     * A step on the type the chain passed through before its {@code then} is read, as {@code Need.when(f).has(a, b)} is
+     * read for {@code has}'s arguments on the {@code Condition} it answers; an edit still takes only a step of its own.
+     */
+    @Test
+    void aStepBeforeACallAnsweringAnotherTypeIsRead() {
+        Expr<Do.Picture> picture = read("Do.press(Pictures.OK).between(1, 3).picture()", Do.Picture.class);
+        Ref between = BETWEEN;
+
+        assertTrue(picture.has(between));
+        assertEquals(List.of(1, 3), picture.args(between).stream().map(Expr::value).toList());
+        assertFalse(picture.has((Ref) (Ref.Of1<Do, Do>) Do::first), "a step of the type passed, not called");
+        assertThrows(IllegalArgumentException.class, () -> picture.remove(between));
+        Expr<Do.Picture> own = read("Pictures.OK", Do.Picture.class);
+        assertThrows(IllegalArgumentException.class, () -> own.has(between), "no chain passes through a Do");
     }
 
     /** A parameter read back says so, which lets it fit a {@code Params.Of} argument. */

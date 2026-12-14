@@ -469,7 +469,21 @@ public final class HostExpr<T> implements Expr<T> {
                     && chain.steps().getFirst().method().getDeclaringClass() == target.getDeclaringClass()
                     ? Optional.of(chain.steps().getFirst()) : Optional.empty();
         }
-        Method method = Ref.step(call, type);
+        Method method;
+        try {
+            method = Ref.step(call, type);
+        } catch (IllegalArgumentException notThisType) {
+            // A step on a type the chain passes through, a builder's then: Need.when(fact).has(a, b), read for has's
+            // arguments on the Condition it answers. Only reading takes one; an edit adds a step of this type.
+            // A method of a type it passed through and does not call is absent, not refused. The types passed through
+            // are what its steps answered before the last, never a factory's owner (Foo.make() answering a Bar).
+            List<Step> all = steps();
+            boolean passes = all.stream().limit(Math.max(0, all.size() - 1)).map(step -> answer(step.method()))
+                    .anyMatch(was -> !was.isAssignableFrom(type) && target.getDeclaringClass().isAssignableFrom(was));
+            if (!passes) throw notThisType;
+            return steps().stream().filter(step -> same(step.method(), target)
+                    && target.getDeclaringClass().isAssignableFrom(step.method().getDeclaringClass())).findFirst();
+        }
         return steps().stream().filter(step -> same(step.method(), method)).findFirst();
     }
 
