@@ -3,8 +3,6 @@
 
 package com.botmaker.java.grammar.chains;
 
-import com.botmaker.bot.chains.Call;
-import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.JavaNames;
 import com.botmaker.java.grammar.SourceNames;
 import com.botmaker.java.grammar.SourceNode;
@@ -30,9 +28,7 @@ import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -40,15 +36,16 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * Reads a plugin's chain off the bot's Java with no declaration (spec {@code 2026-12-11-recorded-chains-design.md}
- * § 3): {@code Do.press(x).serves(Goals.A).then(Bots.B)} is run, from its factory out, by invoking the plugin's own
- * public methods, which its build wove to record each call. The value it answers holds its calls.
+ * Reads a plugin's chain off the bot's Java with no declaration: {@code Do.press(x).serves(Goals.A).then(Bots.B)} is
+ * run, from its factory out, by invoking the plugin's own public methods that answer its type. The value it answers is
+ * what the bot's code would build; what the bot wrote is the {@code Expr}'s (spec
+ * {@code 2026-12-13-plugin-expressions-design.md} § 5.3), so nothing here is kept for a write.
  *
  * <p>Each argument is read by the grammar first ({@link Arguments}: literals, managed constants, enums, a nested
- * chain, a bot's constant as a {@code $named} reference), then, for a non-sealed interface, as a {@link StandIns
- * stand-in} of its text. Of a name's overloads, the narrowest whose every argument reads and that runs is taken. A link
- * that cannot be read or throws (it used a stand-in) is kept as an {@link Call.Opaque opaque call}, and the next link
- * runs on the value as it was: one call never fails the read. Only the first call, a factory or a link on a bot's constant, has to run.
+ * chain, a bot's constant), then, for a non-sealed interface, as a {@link StandIns stand-in} of its text. Of a name's
+ * overloads, the narrowest whose every argument reads without a stand-in and that runs is taken, else the narrowest
+ * that runs with one. A call that cannot be read or throws (it used a stand-in) leaves the whole chain unread: a value
+ * missing a call the bot wrote would be written back without it.
  */
 public final class ChainReader {
 
@@ -64,12 +61,20 @@ public final class ChainReader {
     private static final ClassValue<Boolean> CHAIN_TYPES = new ClassValue<>() {
         @Override
         protected Boolean computeValue(Class<?> type) {
+            if (jdk(type) || type.isEnum()) return false;
             try {
-                for (Method method : type.getDeclaredMethods()) {
-                    String name = method.getName();
-                    if (name.endsWith("$link") || name.equals("$named") || name.equals("$calls")) return true;
+                // A link on a value, or a factory answering the type itself (Tag.of("a")).
+                // A static one is never asked whether its answer is a chain type: two types whose factories answer
+                // each other would ask this ClassValue again for the type it is computing, without end.
+                for (Method method : type.getMethods()) {
+                    if (!step(method)) continue;
+                    if (Modifier.isStatic(method.getModifiers())) {
+                        if (type.isAssignableFrom(method.getReturnType())) return true;
+                    } else if (related(method)) {
+                        return true;
+                    }
                 }
-                // A sealed type whose kinds are woven (Input: Button, Scrolling, …) reads as one of them.
+                // A sealed type whose kinds have links (Input: Button, Scrolling, …) reads as one of them.
                 if (type.isSealed()) {
                     for (Class<?> kind : type.getPermittedSubclasses()) {
                         if (kind != type && get(kind)) return true;
@@ -79,25 +84,6 @@ public final class ChainReader {
                 // A class whose methods name a type this loader lacks is no chain the reader can run.
             }
             return false;
-        }
-    };
-
-    /** Each class's woven methods, by name and parameters: those whose body the weaver moved to {@code name$link}. */
-    private static final ClassValue<Set<String>> WOVEN = new ClassValue<>() {
-        @Override
-        protected Set<String> computeValue(Class<?> type) {
-            Set<String> woven = new HashSet<>();
-            try {
-                for (Method method : type.getDeclaredMethods()) {
-                    String name = method.getName();
-                    if (name.endsWith("$link")) {
-                        woven.add(key(name.substring(0, name.length() - "$link".length()), method.getParameterTypes()));
-                    }
-                }
-            } catch (LinkageError e) {
-                // Methods naming a type this loader lacks: none of them runs.
-            }
-            return Set.copyOf(woven);
         }
     };
 
@@ -115,8 +101,9 @@ public final class ChainReader {
     }
 
     /**
-     * Whether the plugin's build wove {@code type}: a link, a factory or a {@code $named} reference of it, or a sealed
-     * type one of whose kinds it wove.
+     * Whether {@code type} is a chain: a class of no JDK module and no enum with a public method on a value answering
+     * it (a link) or a public static factory answering the class itself ({@code Stop.of("x")}), or a sealed type one
+     * of whose kinds is.
      */
     public static boolean chainType(Class<?> type) {
         return type != null && !type.isPrimitive() && !type.isArray() && CHAIN_TYPES.get(type);
@@ -154,38 +141,15 @@ public final class ChainReader {
         Object at = value.get();
         for (MethodInvocation link : links) {
             Optional<Object> next = run(at, links(at.getClass(), link), link, node);
-            if (next.isPresent()) {
-                at = next.get();
-                continue;
-            }
-            Optional<Object> own = ownCopy(at);
-            if (own.isEmpty()) return Optional.empty();
-            at = own.get();
-            int place = Chains.of(at).orElseThrow().size();
-            Chains.splice(at, place, new Call.Opaque(link.getName().getIdentifier(), opaqueSource(link, node)));
+            if (next.isEmpty()) return Optional.empty();
+            at = next.get();
         }
         return Optional.of(at);
     }
 
     /**
-     * {@code value} built again by its calls, opaque ones kept, so an opaque call spliced into it changes no value a
-     * factory hands out to others (a shared {@code NONE}); empty when it has no calls or the replay answers the same
-     * object.
-     */
-    private static Optional<Object> ownCopy(Object value) {
-        List<Call> calls = Chains.of(value).orElse(null);
-        if (calls == null) return Optional.empty();
-        Object copy = Chains.replay(calls).orElse(null);
-        if (copy == null || copy == value) return Optional.empty();
-        for (int i = 0; i < calls.size(); i++) {
-            if (calls.get(i) instanceof Call.Opaque opaque) Chains.splice(copy, i, opaque);
-        }
-        return Optional.of(copy);
-    }
-
-    /**
-     * {@code new Owner(…)} read as an {@code expected}: the first public constructor of a woven class the name refers
-     * to whose arguments read and that runs, recorded as the chain's start; empty for none, or an anonymous class.
+     * {@code new Owner(…)} read as an {@code expected}: the first public constructor of a chain class the name refers
+     * to whose arguments read and that runs; empty for none, or an anonymous class.
      */
     private Optional<Object> construct(Class<?> expected, ClassInstanceCreation created, SourceNode node) {
         if (created.getAnonymousClassDeclaration() != null || created.getExpression() != null) return Optional.empty();
@@ -211,10 +175,7 @@ public final class ChainReader {
             try {
                 Optional<Object[]> args = arguments(constructor, created.arguments(), node);
                 if (args.isEmpty()) continue;
-                Object value = constructor.newInstance(args.get());
-                // Run here, not at a woven site: recorded by hand, with arguments of its own.
-                Chains.built(value, constructor, args.get().clone());
-                return Optional.of(value);
+                return Optional.of(constructor.newInstance(args.get()));
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 // The plugin's code refused these arguments: the next constructor is tried.
             }
@@ -276,10 +237,38 @@ public final class ChainReader {
         return narrowestFirst(found);
     }
 
-    /** Whether the plugin's build wove {@code method}: its body moved to {@code name$link}. */
-    static boolean woven(Method method) {
-        return !method.isBridge() && !method.isSynthetic() && !method.getName().contains("$")
-                && WOVEN.get(method.getDeclaringClass()).contains(key(method.getName(), method.getParameterTypes()));
+    /**
+     * Whether {@code method} may be a step of a chain: a public method of a class of no JDK module, not
+     * {@code Object}'s, answering its own class or a type that class extends (a link, {@code Button.at} answering an
+     * {@code Input}), or, static, answering a chain type or its own class (a factory, {@code Goals.linked()},
+     * {@code Tag.of("a")}).
+     */
+    public static boolean link(Method method) {
+        if (!step(method)) return false;
+        if (Modifier.isStatic(method.getModifiers())) return related(method) || chainType(method.getReturnType());
+        return related(method);
+    }
+
+    /** Whether {@code method} has a step's shape: public, its own, of no JDK class, answering an object. */
+    private static boolean step(Method method) {
+        if (method.isBridge() || method.isSynthetic() || method.getName().contains("$")) return false;
+        Class<?> owner = method.getDeclaringClass();
+        Class<?> answer = method.getReturnType();
+        return owner != Object.class && !jdk(owner) && !answer.isPrimitive() && answer != Object.class;
+    }
+
+    /** Whether {@code method} answers its own class, or a type that class extends or is extended by. */
+    private static boolean related(Method method) {
+        Class<?> owner = method.getDeclaringClass();
+        Class<?> answer = method.getReturnType();
+        return answer.isAssignableFrom(owner) || owner.isAssignableFrom(answer);
+    }
+
+    /** Whether {@code type} is the JDK's: the bot's text never runs a JDK method through a chain. */
+    private static boolean jdk(Class<?> type) {
+        String name = type.getName();
+        return type.isPrimitive() || type.isArray() || name.startsWith("java.") || name.startsWith("javax.")
+                || name.startsWith("jdk.") || name.startsWith("sun.");
     }
 
     static List<Method> publicMethods(Class<?> type) {
@@ -292,11 +281,11 @@ public final class ChainReader {
 
     /**
      * Whether {@code method} is one the bot can have written as {@code call}: its name, a fitting count, and a
-     * factory or link the plugin's build wove. Reading a bot runs nothing else, so its text cannot reach
-     * {@code getClass()} or any JDK method through a chain.
+     * {@link #link}. Reading a bot runs nothing else, so its text cannot reach {@code getClass()} or any JDK method
+     * through a chain.
      */
     private static boolean callable(Method method, MethodInvocation call) {
-        return method.getName().equals(call.getName().getIdentifier()) && woven(method)
+        return method.getName().equals(call.getName().getIdentifier()) && link(method)
                 && fits(method, call.arguments().size());
     }
 
@@ -319,10 +308,6 @@ public final class ChainReader {
                         .thenComparing(Executable::toGenericString))
                 .map(Executable.class::cast)
                 .toList();
-    }
-
-    private static String key(String name, Class<?>[] parameters) {
-        return name + Arrays.toString(parameters);
     }
 
     private static int primitiveRank(Executable method) {
@@ -350,50 +335,41 @@ public final class ChainReader {
 
     // ---- running one call ------------------------------------------------------------------------------------
 
-    /** The first of {@code methods} whose arguments read and that runs on {@code receiver}; empty for none. */
+    /**
+     * The first of {@code methods} whose arguments read with no stand-in and that runs on {@code receiver}, else the
+     * first that runs with stand-ins: {@code needs(Goals.X)} is a bot's goal before it is a stand-in condition.
+     * Empty for none.
+     */
     private Optional<Object> run(Object receiver, List<Executable> methods, MethodInvocation call, SourceNode node) {
-        // An overload that read an argument only as a constant's name is taken last: Button.of(Pictures.OK) is
-        // of(ImageTemplate), the picture the bot declares, not of(Caption) holding the name alone (2026-12-12).
-        Optional<Object> byName = Optional.empty();
-        for (Executable each : methods) {
-            Method method = (Method) each;
-            try {
-                Optional<Object[]> args = arguments(method, call.arguments(), node);
-                if (args.isEmpty()) continue;
-                boolean named = Arrays.stream(args.get()).anyMatch(ChainReader::namedOnly);
-                if (named && byName.isPresent()) continue;
-                Object result = method.invoke(receiver, args.get());
-                if (result != null && named) {
-                    byName = Optional.of(result);
-                    continue;
+        for (boolean standIns : new boolean[] {false, true}) {
+            for (Executable each : methods) {
+                Method method = (Method) each;
+                try {
+                    Optional<Object[]> args = arguments(method, call.arguments(), node, standIns);
+                    if (args.isEmpty()) continue;
+                    Object result = method.invoke(receiver, args.get());
+                    if (result != null) return Optional.of(result);
+                } catch (InvocationTargetException | IllegalAccessException | RuntimeException | LinkageError e) {
+                    // The plugin's code refused these arguments, used a stand-in, or one could not be made (an
+                    // element the array cannot hold): the next overload is tried.
                 }
-                if (result != null) return Optional.of(result);
-            } catch (InvocationTargetException | IllegalAccessException | RuntimeException | LinkageError e) {
-                // The plugin's code refused these arguments, used a stand-in, or one could not be made (a $named
-                // factory that threw, an element the array cannot hold): the next overload is tried.
             }
         }
-        return byName;
-    }
-
-    /** Whether {@code arg} is a constant's name alone, a {@code $named} reference, and no value the bot declares. */
-    private static boolean namedOnly(Object arg) {
-        // A varargs argument is one array: any element of it read as a name alone counts.
-        if (arg instanceof Object[] spread) return Arrays.stream(spread).anyMatch(ChainReader::namedOnly);
-        return arg != null && Chains.of(arg)
-                .filter(calls -> !calls.isEmpty() && calls.getFirst() instanceof Call.Invoked invoked
-                        && invoked.method().getName().equals("$named"))
-                .isPresent();
+        return Optional.empty();
     }
 
     private Optional<Object[]> arguments(Executable method, List<?> written, SourceNode node) {
+        return arguments(method, written, node, true);
+    }
+
+    private Optional<Object[]> arguments(Executable method, List<?> written, SourceNode node, boolean standIns) {
         Class<?>[] types = method.getParameterTypes();
         Type[] generic = method.getGenericParameterTypes();
         Object[] args = new Object[types.length];
         int fixed = method.isVarArgs() ? types.length - 1 : types.length;
         for (int i = 0; i < fixed; i++) {
             Type declared = generic.length == types.length ? generic[i] : types[i];
-            Optional<Object> arg = argument(types[i], declared, node.child((Expression) written.get(i)));
+            Optional<Object> arg = argument(types[i], declared, node.child((Expression) written.get(i)), standIns);
             if (arg.isEmpty()) return Optional.empty();
             args[i] = arg.get();
         }
@@ -403,7 +379,7 @@ public final class ChainReader {
                     ? array.getGenericComponentType() : element;
             Object spread = Array.newInstance(element, written.size() - fixed);
             for (int i = fixed; i < written.size(); i++) {
-                Optional<Object> arg = argument(element, each, node.child((Expression) written.get(i)));
+                Optional<Object> arg = argument(element, each, node.child((Expression) written.get(i)), standIns);
                 if (arg.isEmpty()) return Optional.empty();
                 Array.set(spread, i - fixed, arg.get());
             }
@@ -416,9 +392,9 @@ public final class ChainReader {
      * One argument: by the grammar, else a stand-in of its text when the parameter is a non-sealed interface;
      * {@code declared} is the parameter's generic type.
      */
-    private Optional<Object> argument(Class<?> type, Type declared, SourceNode node) {
+    private Optional<Object> argument(Class<?> type, Type declared, SourceNode node, boolean standIns) {
         Optional<Object> read = arguments.read(type, declared, node);
-        if (read.isPresent() || !StandIns.can(type)) return read;
+        if (read.isPresent() || !standIns || !StandIns.can(type)) return read;
         // Only code the bot wrote for the interface: a literal 5 standing in for a Condition would win wait(Condition)
         // over wait(int).
         return switch (unwrap(node.node())) {

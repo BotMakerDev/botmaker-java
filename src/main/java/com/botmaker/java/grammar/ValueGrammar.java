@@ -8,6 +8,7 @@ import com.botmaker.java.grammar.chains.ChainSlots;
 import com.botmaker.java.grammar.chains.ChainWriter;
 import com.botmaker.java.grammar.expr.ExprReader;
 import com.botmaker.java.grammar.expr.ExprWriter;
+import com.botmaker.java.grammar.expr.HostExpr;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.Expr;
 import com.botmaker.plugin.api.value.PluginType;
@@ -322,18 +323,19 @@ public final class ValueGrammar {
     }
 
     /**
-     * {@link #initializer(Type, Object)} as an edit of {@code old}, the chain the value was read from (2026-12-12): its
-     * untouched calls, comments and line breaks stay ({@link ChainWriter}). Any other value, or an old tree that is not
-     * the chain's own text, is written whole.
+     * Why {@code value}, an object a run made (no expression the bot wrote), cannot be written: a chain type no
+     * declared factory writes, "Do has no declared factory, …" (spec {@code 2026-12-13-plugin-expressions-design.md}
+     * § 5.3, never guessed from its calls), or one whose declared factory does not build it back whole, its links
+     * being no part of the factory. Empty for any other value.
      */
-    public Optional<JavaValue> initializer(Type type, Object value, SourceNode old) {
-        if (old != null && ChainWriter.chained(value)) {
-            ValueWriter.Names names = new ValueWriter.Names(true);
-            Optional<JavaValue> edited = ChainWriter.rewrite(value, old, writer.spelling(names))
-                    .flatMap(SourceNode::parse).map(names::kept);
-            if (edited.isPresent()) return edited;
-        }
-        return initializer(type, value);
+    public Optional<String> unwritable(Object value) {
+        if (value == null || !ChainReader.chainType(value.getClass())) return Optional.empty();
+        ComponentType<?> writer = writerOf(value.getClass(), value);
+        String shown = value.getClass().getSimpleName();
+        String edit = " a run made cannot be written as Java; edit it as the bot wrote it, by its expression.";
+        if (writer == null) return Optional.of(shown + " has no declared factory, so a " + shown + edit);
+        if (!ValueWriter.losesLinks(writer, value)) return Optional.empty();
+        return Optional.of(shown + "'s declared factory does not build this one back whole, so a " + shown + edit);
     }
 
     /**
@@ -401,18 +403,29 @@ public final class ValueGrammar {
     }
 
     /**
-     * A woven chain's initialiser taken apart one call at a time: a slot per call the bot wrote, named by its method,
-     * its arguments typed by the method's parameters, an opaque call a closed slot. Empty when {@code node} does not
-     * read as a {@code type} built by woven calls.
+     * A chain's initialiser taken apart one call at a time: a slot per call the bot wrote, named by its method, its
+     * arguments typed by the method's parameters. Empty when {@code node} does not read as a {@code type}'s chain.
      */
     public Optional<List<ChainSlots.Slot>> callsOfInitializer(Class<?> type, SourceNode node) {
-        return callsOfInitializer(type, node, BotNames.NONE);
+        if (!ChainReader.chainType(type)) return Optional.empty();
+        return ExprReader.read(node, type, this)
+                .map(HostExpr::adopt)
+                .flatMap(expr -> ChainSlots.of(expr.steps().stream().map(HostExpr.Step::method).toList(), node));
     }
 
-    /** {@link #callsOfInitializer(Class, SourceNode)}, reading the bot's own {@code names} in its arguments. */
-    public Optional<List<ChainSlots.Slot>> callsOfInitializer(Class<?> type, SourceNode node, BotNames names) {
-        if (!ChainReader.chainType(type)) return Optional.empty();
-        return read(type, node, names).flatMap(value -> ChainSlots.of(value, node));
+    /**
+     * {@code expr} written as the initialiser a field of its type takes, fully qualified: as an edit of {@code old},
+     * the tree it was read from, so its untouched calls, comments and line breaks stay; whole with no old tree. Empty
+     * when a part cannot be written.
+     */
+    public Optional<JavaValue> initializer(Expr<?> expr, SourceNode old) {
+        ValueWriter.Names names = new ValueWriter.Names(true);
+        ChainWriter.Spelling spelling = writer.spelling(names);
+        Optional<JavaValue> edited = ExprWriter.rewrite(expr, old, spelling,
+                        (type, node) -> expression(type, node, BotNames.NONE))
+                .flatMap(SourceNode::parse).map(names::kept);
+        if (edited.isPresent()) return edited;
+        return ExprWriter.whole(expr, spelling).map(names::value);
     }
 
     /** The links a value of {@code type} may take next, one per overload: the "+ add" of its chain. */
@@ -531,22 +544,6 @@ public final class ValueGrammar {
     }
 
     /**
-     * {@link #write(Type, Object, BotNames)} as an edit of {@code old}, the tree the value replaces (2026-12-11): a
-     * woven value's chain diffed against {@code old}'s calls, so the author's comments and line breaks stay
-     * ({@link ChainWriter}). Any other value, or an old tree that is not the chain's
-     * own text, is written whole.
-     */
-    public Optional<JavaValue> rewrite(Type type, Object value, SourceNode old, BotNames names) {
-        if (old != null && ChainWriter.chained(value)) {
-            ValueWriter.Names spelled = new ValueWriter.Names(false, names);
-            Optional<JavaValue> edited = ChainWriter.rewrite(value, old, writer.spelling(spelled))
-                    .flatMap(SourceNode::parse).map(spelled::kept);
-            if (edited.isPresent()) return edited;
-        }
-        return write(type, value, names);
-    }
-
-    /**
      * {@code node} read as the {@link Expr} a plugin edits (2026-12-13, spec
      * {@code 2026-12-13-plugin-expressions-design.md}): calls, the bot's constants and parameters, plain values and
      * parts kept as written; empty with no node.
@@ -563,8 +560,9 @@ public final class ValueGrammar {
     public Optional<JavaValue> write(Expr<?> expr, SourceNode old, BotNames names) {
         ValueWriter.Names spelled = new ValueWriter.Names(false, names);
         ChainWriter.Spelling spelling = writer.spelling(spelled);
-        Optional<JavaValue> edited = ExprWriter.rewrite(expr, old, spelling).flatMap(SourceNode::parse)
-                .map(spelled::kept);
+        Optional<JavaValue> edited = ExprWriter.rewrite(expr, old, spelling,
+                        (type, node) -> expression(type, node, names))
+                .flatMap(SourceNode::parse).map(spelled::kept);
         if (edited.isPresent()) return edited;
         return ExprWriter.whole(expr, spelling).map(spelled::value);
     }

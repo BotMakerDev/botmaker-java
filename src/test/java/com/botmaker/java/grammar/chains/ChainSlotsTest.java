@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The editor's view of a woven chain: a slot per call, and the links "+ add" offers (spec § 6). */
+/** The editor's view of a chain: a slot per call the bot wrote, and the links "+ add" offers. */
 class ChainSlotsTest {
 
     private static final ValueGrammar EMPTY = ValueGrammar.empty();
@@ -31,7 +31,6 @@ class ChainSlotsTest {
                         .then(Labels.B)""");
 
         assertEquals(List.of("press", "serves", "then"), slots.stream().map(ChainSlots.Slot::name).toList());
-        assertTrue(slots.stream().noneMatch(ChainSlots.Slot::closed));
         ChainSlots.Slot serves = slots.get(1);
         assertEquals(2, serves.arguments().size(), "a varargs call: a part per element");
         assertEquals(Mark.class, serves.arguments().getFirst().form());
@@ -39,20 +38,18 @@ class ChainSlotsTest {
         ChainSlots.Slot then = slots.get(2);
         assertEquals(Label.class, then.arguments().getFirst().form());
         assertEquals("Labels.B", then.arguments().getFirst().source());
+        assertEquals("then(Labels.B)", then.text(), "the call alone, without the chain before it");
         assertEquals(Tag.class, slots.getFirst().arguments().getFirst().form());
     }
 
     @Test
-    void opaqueSlotClosed() {
+    void methodReferenceArgumentIsASlot() {
         List<ChainSlots.Slot> slots = slots("Act.press(Tag.of(\"a\")).check(Facts::x).then(Labels.B)");
 
         ChainSlots.Slot check = slots.get(1);
         assertEquals("check", check.name());
-        assertTrue(check.closed());
-        assertEquals(List.of(), check.arguments());
-        assertEquals("check(Facts::x)", check.text(), "the call alone, without the chain before it");
-        assertFalse(slots.get(2).closed(), "the call after an opaque one still has its slot");
-        assertEquals("then(Labels.B)", slots.get(2).text());
+        assertEquals("Facts::x", check.arguments().getFirst().source());
+        assertEquals("check(Facts::x)", check.text());
     }
 
     @Test
@@ -60,7 +57,7 @@ class ChainSlotsTest {
         List<ChainSlots.Slot> slots = slots("Acts.START.then(Labels.B)");
 
         assertEquals(List.of("then"), slots.stream().map(ChainSlots.Slot::name).toList(),
-                "the constant's $named reference is no call the bot wrote");
+                "the constant is the chain's base, no call the bot wrote");
     }
 
     @Test
@@ -80,20 +77,6 @@ class ChainSlotsTest {
         assertFalse(labels.stream().anyMatch(label -> label.startsWith("press(")), "a factory is no link");
         assertFalse(labels.stream().anyMatch(label -> label.startsWith("input(")), "an accessor is no link");
         assertEquals(List.of(), ValueGrammar.links(String.class));
-    }
-
-    @Test
-    void saysFromTheAnnotation() {
-        List<ChainSlots.Link> links = ValueGrammar.links(Act.class);
-        ChainSlots.Link then = links.stream().filter(link -> link.name().equals("then")).findFirst().orElseThrow();
-        ChainSlots.Link until = links.stream().filter(link -> link.name().equals("until")).findFirst().orElseThrow();
-
-        assertEquals(Optional.of("Runs the label after it."), then.says());
-        assertEquals(Optional.empty(), until.says(), "no annotation: the editor falls back to the javadoc");
-        List<ChainSlots.Slot> slots = slots("Act.press(Tag.of(\"a\")).check(Facts::x).then(Labels.B)");
-        assertEquals(Optional.of("Runs the label after it."), slots.get(2).says());
-        assertEquals(Optional.empty(), slots.get(1).says(), "a closed slot has no method to ask");
-        assertEquals(Optional.empty(), slots.getFirst().says());
     }
 
     private static List<ChainSlots.Slot> slots(String source) {

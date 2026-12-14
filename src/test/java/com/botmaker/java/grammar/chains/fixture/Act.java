@@ -3,15 +3,13 @@
 
 package com.botmaker.java.grammar.chains.fixture;
 
-import com.botmaker.bot.chains.Chains;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * The spike's {@code Do}, woven at {@code process-test-classes}: factories and links, no mark, no declaration.
+ * The spike's {@code Do}: factories and links, no mark, no declaration.
  *
  * @param input   what is pressed
  * @param serves  the marks it serves, added to by each {@code serves}
@@ -94,7 +92,6 @@ public record Act(Tag input, List<Mark> serves, Label then, Condition until, Ord
         return new Act(input, all, then, until, rankedBy, ways, checked, needs);
     }
 
-    @Chains.Says("Runs the label after it.")
     public Act then(Label label) {
         return new Act(input, serves, label, until, rankedBy, ways, checked, needs);
     }

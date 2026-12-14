@@ -14,9 +14,11 @@ no state, no files and no UI: a caller passes text or trees and gets text or tre
   (`JavaLayersTest`); `SourceFormatter`; `ValueGrammar`, `ExpressionReader`, `ValueWriter` and `Factory`, which read a
   plugin's values off JDT and write JDT trees; `ParamValues` and `ParamDeclarations`, a parameter's method and what
   in `params/` is a group or a parameter; `BotAnnotation`, a BotMaker annotation known by what its imports resolve to;
-  `TypeNodes`, every question about a written type, so nothing compares what a node prints; `grammar.chains`, a woven
-  plugin type's chain read by invoking its own methods (`ChainReader`, `StandIns`) and written as an edit of the old
-  tree (`ChainWriter`), spec `2026-12-11-recorded-chains-design.md`. `grammar` imports no other package of this module but `parse`.
+  `TypeNodes`, every question about a written type, so nothing compares what a node prints; `grammar.chains`, a
+  plugin type's chain read by invoking its own methods (`ChainReader`), its calls shown as slots (`ChainSlots`) and
+  written as an edit of the old tree from the pieces `grammar.expr.ExprWriter` hands it (`ChainWriter`); `grammar.expr`,
+  a value as the bot wrote it (`HostExpr`, spec `2026-12-13-plugin-expressions-design.md`). Nothing records calls
+  (the weaver went 2026-12-14). `grammar` imports no other package of this module but `parse`.
 - `parse`: `SourceSet`, the read-only view of a project's sources that a caller hands in: its files, their text and
   trees, its classpath and source root. This module holds no project; it reads one through this. What a bound
   library claims (`ownerOf`, `freshValue`) comes through it too, never from a plugin registry. `BotParser` parses one

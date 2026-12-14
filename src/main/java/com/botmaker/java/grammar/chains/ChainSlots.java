@@ -3,8 +3,6 @@
 
 package com.botmaker.java.grammar.chains;
 
-import com.botmaker.bot.chains.Call;
-import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
@@ -24,8 +22,9 @@ import java.util.Optional;
 import java.util.StringJoiner;
 
 /**
- * What the editor shows of a woven chain: one slot per call the bot wrote, named by its method, and the links a value
- * may take next, its "+ add" (spec {@code 2026-12-11-recorded-chains-design.md} § 6).
+ * What the editor shows of a chain: one slot per call the bot wrote, named by its method, and the links a value may
+ * take next, its "+ add". The calls are the steps the host's expression read ({@code HostExpr}), paired with the
+ * invocations as written.
  */
 public final class ChainSlots {
 
@@ -34,35 +33,22 @@ public final class ChainSlots {
     /**
      * One call of a chain as the bot wrote it.
      *
-     * @param name      the method's name
-     * @param method    the method or constructor it ran; empty for an opaque call, a closed slot shown as
-     *                  {@code written}. A constructor's slot is named {@code new Owner} and is the chain's first.
-     * @param arguments each argument as written, typed by the method's parameter (a varargs element by its
-     *                  component); empty for a closed slot
-     * @param text      the call as written without its receiver, {@code check(Facts::x)}: what a closed slot shows and
-     *                  keeps
+     * @param name      the method's name; a constructor's slot is named {@code new Owner} and is the chain's first
+     * @param method    the method or constructor the step calls
+     * @param arguments each argument as written, typed by the method's parameter (a varargs element by its component)
+     * @param text      the call as written without its receiver, {@code check(Facts::x)}
      */
-    public record Slot(String name, Optional<Executable> method, List<ValueGrammar.Part> arguments, String text) {
+    public record Slot(String name, Executable method, List<ValueGrammar.Part> arguments, String text) {
 
         public Slot {
             arguments = List.copyOf(arguments);
-        }
-
-        /** Whether the slot is closed: the call did not run, so only its text can be shown and kept. */
-        public boolean closed() {
-            return method.isEmpty();
-        }
-
-        /** What its method does, as {@link Chains.Says} words it; empty for a closed slot or a link that does not. */
-        public Optional<String> says() {
-            return method.flatMap(ChainSlots::says);
         }
     }
 
     /**
      * A link a value may take next.
      *
-     * @param method the woven method
+     * @param method the link
      * @param label  its name and parameter types, an overload told from its siblings: {@code needs(Mark…)}
      */
     public record Link(Method method, String label) {
@@ -70,64 +56,40 @@ public final class ChainSlots {
         public String name() {
             return method.getName();
         }
-
-        /** What it does, as {@link Chains.Says} words it; empty when the link does not, and the javadoc's turn comes. */
-        public Optional<String> says() {
-            return ChainSlots.says(method);
-        }
-    }
-
-    private static Optional<String> says(Executable method) {
-        return Optional.ofNullable(method.getAnnotation(Chains.Says.class))
-                .map(Chains.Says::value)
-                .map(String::strip)
-                .filter(words -> !words.isEmpty());
     }
 
     /**
-     * The slots of {@code node}, a chain {@code value} was read from: its last calls paired, in order, with the
-     * invocations written (a chain started on a bot's constant records that constant first, which the bot did not
-     * write as a call). Empty when {@code node} is no call chain or its calls do not match the value's.
+     * The slots of {@code node}, a chain read as {@code steps}: its last calls paired, in order, with the invocations
+     * written (a chain started on a bot's constant has that constant as its base, which the bot did not write as a
+     * call). Empty when {@code node} is no call chain or its calls do not match the steps.
      */
-    public static Optional<List<Slot>> of(Object value, SourceNode node) {
-        List<Call> calls = Chains.of(value).orElse(null);
-        if (calls == null || node == null) return Optional.empty();
+    public static Optional<List<Slot>> of(List<Executable> steps, SourceNode node) {
+        if (node == null || steps.isEmpty()) return Optional.empty();
         List<Expression> written = new ArrayList<>();
         Expression at = ChainReader.unwrap(node.node());
         for (; at instanceof MethodInvocation call; at = ChainReader.unwrap(call.getExpression())) written.addFirst(call);
         // A chain started by new Owner(…): the constructor is its first slot.
         if (at instanceof ClassInstanceCreation created) written.addFirst(created);
-        if (written.isEmpty() || calls.size() < written.size()) return Optional.empty();
-        List<Call> recorded = calls.subList(calls.size() - written.size(), calls.size());
+        if (written.size() != steps.size()) return Optional.empty();
         List<Slot> slots = new ArrayList<>(written.size());
         for (int i = 0; i < written.size(); i++) {
+            Executable step = steps.get(i);
             Slot slot = switch (written.get(i)) {
-                case ClassInstanceCreation created -> recorded.get(i) instanceof Call.Invoked invoked
-                        && invoked.method() instanceof Constructor<?> constructor
-                        && ChainReader.fits(constructor, created.arguments().size())
-                        ? new Slot("new " + constructor.getDeclaringClass().getSimpleName(), Optional.of(constructor),
-                                arguments(constructor, created.arguments(), node), text(created, node))
-                        : null;
-                case MethodInvocation call -> slot(recorded.get(i), call, node);
+                case ClassInstanceCreation created when step instanceof Constructor<?> constructor
+                        && ChainReader.fits(constructor, created.arguments().size()) ->
+                        new Slot("new " + constructor.getDeclaringClass().getSimpleName(), constructor,
+                                arguments(constructor, created.arguments(), node), text(created, node));
+                case MethodInvocation call when step instanceof Method method
+                        && method.getName().equals(call.getName().getIdentifier())
+                        && ChainReader.fits(method, call.arguments().size()) ->
+                        new Slot(method.getName(), method, arguments(method, call.arguments(), node),
+                                ChainReader.opaqueSource(call, node));
                 default -> null;
             };
             if (slot == null) return Optional.empty();
             slots.add(slot);
         }
         return Optional.of(List.copyOf(slots));
-    }
-
-    private static Slot slot(Call recorded, MethodInvocation call, SourceNode node) {
-        String name = call.getName().getIdentifier();
-        return switch (recorded) {
-            case Call.Invoked invoked when invoked.method() instanceof Method method && method.getName().equals(name)
-                    && ChainReader.fits(method, call.arguments().size()) ->
-                    new Slot(name, Optional.of(method), arguments(method, call.arguments(), node),
-                            ChainReader.opaqueSource(call, node));
-            case Call.Opaque opaque when opaque.name().equals(name) ->
-                    new Slot(name, Optional.empty(), List.of(), opaque.source());
-            default -> null;
-        };
     }
 
     /** {@code created} as the bot wrote it. */
@@ -157,15 +119,15 @@ public final class ChainSlots {
     }
 
     /**
-     * The links a value of {@code type} may take: its public woven methods on a value, one per overload, by name then
-     * label; none for a type the plugin's build did not weave. A sealed type's links are its kinds': pass the value's
-     * own class ({@code Button}, not {@code Input}).
+     * The links a value of {@code type} may take: its public {@linkplain ChainReader#link links} on a value, one per
+     * overload, by name then label; none for a type that is no chain. A sealed type's links are its kinds': pass the
+     * value's own class ({@code Button}, not {@code Input}).
      */
     public static List<Link> links(Class<?> type) {
         if (!ChainReader.chainType(type)) return List.of();
         List<Link> links = new ArrayList<>();
         for (Method method : ChainReader.publicMethods(type)) {
-            if (Modifier.isStatic(method.getModifiers()) || !ChainReader.woven(method)) continue;
+            if (Modifier.isStatic(method.getModifiers()) || !ChainReader.link(method)) continue;
             links.add(new Link(method, label(method)));
         }
         links.sort(Comparator.comparing(Link::name).thenComparing(Link::label));

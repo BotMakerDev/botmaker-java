@@ -39,8 +39,8 @@ import java.util.function.Supplier;
  *
  * <p>Every rule of the old writer stands: one part that cannot be written empties the whole answer, plugin
  * code that throws declines that value, and a chain on part 0 is written only for a value the declaration's
- * own factory would lose part of (2026-09-27, {@link #call}). A woven value is written as the calls it was built by,
- * before any declaration ({@link ChainWriter}).
+ * own factory would lose part of (2026-09-27, {@link #call}). A value the bot wrote as a chain is edited as its
+ * {@code Expr} ({@code ExprWriter}); a chain type with no declared factory cannot be written from its value.
  */
 final class ValueWriter {
 
@@ -149,8 +149,6 @@ final class ValueWriter {
         if (type == null) return any(value, names);
         if (type == Supplier.class && value instanceof Supplier<?> lazy) return lazily(lazy, names);
         if (JdkLiterals.handles(type)) return JdkLiterals.node(names.ast, type, value);
-        Optional<Expression> chain = chain(value, names);
-        if (chain.isPresent()) return chain;
         if (grammar.canonical(type) != null) {
             ComponentType<?> component = grammar.writerOf(type, value);
             return component == null ? Optional.empty() : call(component, value, names);
@@ -230,8 +228,6 @@ final class ValueWriter {
         Optional<Expression> literal = JdkLiterals.nodeAny(names.ast, value);
         if (literal.isPresent()) return literal;
         if (value instanceof Enum<?> constant) return constant(constant.getDeclaringClass(), value, names);
-        Optional<Expression> chain = chain(value, names);
-        if (chain.isPresent()) return chain;
         for (ValueContainer<?> container : ValueContainer.ALL) {
             if (!container.type().isInstance(value)) continue;
             ContainerCall call = containerCall(container.factory(), names);
@@ -253,15 +249,6 @@ final class ValueWriter {
         }
         if (ChainReader.chainType(value.getClass())) return Optional.empty();
         return value instanceof Record ? record(value, names) : Optional.empty();
-    }
-
-    /**
-     * A woven value as the calls it was built by (2026-12-11, {@link ChainWriter}): before any declaration, which a
-     * chain replaces. Empty for a value with no calls, which a declaration may still write until the declarations
-     * go (recorded chains, phase 8); a woven value neither writes is refused, never guessed as its constructor.
-     */
-    private Optional<Expression> chain(Object value, Names names) {
-        return ChainWriter.chained(value) ? ChainWriter.write(value, spelling(names)) : Optional.empty();
     }
 
     /** {@code names} as {@link ChainWriter} spells a chain's classes and arguments. */
@@ -306,7 +293,26 @@ final class ValueWriter {
                 if (written.isPresent()) return written;
             }
         }
+        if (losesLinks(component, value)) return Optional.empty();
         return direct(component, type, value, names);
+    }
+
+    /**
+     * Whether writing {@code value} by {@code component} would drop links a run added: a chain type's links are no part
+     * of its factory, so one the factory does not build back whole would lose them. Only a class with its own
+     * {@code equals} can say so; one equal by identity alone is never built back equal, and is written as before.
+     */
+    static boolean losesLinks(ComponentType<?> component, Object value) {
+        Class<?> type = value.getClass();
+        return ChainReader.chainType(type) && ownEquals(type) && !keeps(component, value);
+    }
+
+    private static boolean ownEquals(Class<?> type) {
+        try {
+            return type.getMethod("equals", Object.class).getDeclaringClass() != Object.class;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
     }
 
     /**

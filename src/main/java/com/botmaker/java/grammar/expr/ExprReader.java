@@ -8,6 +8,7 @@ import com.botmaker.java.grammar.JavaNames;
 import com.botmaker.java.grammar.SourceNames;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
+import com.botmaker.java.grammar.chains.ChainReader;
 import com.botmaker.java.grammar.chains.StandIns;
 import com.botmaker.java.grammar.expr.HostExpr.Constant;
 import com.botmaker.java.grammar.expr.HostExpr.Kept;
@@ -19,6 +20,7 @@ import com.botmaker.plugin.api.value.PluginType;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.Expression;
 import org.eclipse.jdt.core.dom.ExpressionMethodReference;
+import org.eclipse.jdt.core.dom.ITypeBinding;
 import org.eclipse.jdt.core.dom.LambdaExpression;
 import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.MethodReference;
@@ -79,6 +81,15 @@ public final class ExprReader {
         return read(node, type, grammar, BotNames.NONE);
     }
 
+    /**
+     * {@link #read(SourceNode, Class, ValueGrammar)} of a part whose declared form is generic ({@code List<Goal>}): its
+     * value is read as that form, so the elements keep their type.
+     */
+    public static <T> Optional<Expr<T>> read(SourceNode node, Class<T> type, Type declared, ValueGrammar grammar) {
+        if (node == null || node.node() == null || type == null || declared == null) return Optional.empty();
+        return Optional.of(new ExprReader(grammar, BotNames.NONE).part(type, declared, node));
+    }
+
     /** {@link #read(SourceNode, Class, ValueGrammar)}, knowing the bot's own constants and parameters. */
     public static <T> Optional<Expr<T>> read(SourceNode node, Class<T> type, ValueGrammar grammar, BotNames names) {
         if (node == null || node.node() == null || type == null) return Optional.empty();
@@ -111,6 +122,11 @@ public final class ExprReader {
             case ClassInstanceCreation ignored when chained(type) -> {
                 Optional<HostExpr<T>> chain = chain(type, declared, node);
                 if (chain.isPresent()) return chain.get();
+            }
+            case QualifiedName name when enumOf(type, name).isPresent() -> {
+                // Order.WEST, or State.SELECTED where a ButtonState is taken: the constant itself, whether or not the
+                // grammar declares its enum.
+                return HostExpr.plain(type, type.cast(enumOf(type, name).get()));
             }
             case Name name when !enumConstant(type, name) -> {
                 return HostExpr.written(type, new Constant(source, raw), () -> constant(name, declared, node));
@@ -167,6 +183,50 @@ public final class ExprReader {
                 : ((SimpleName) name).getIdentifier();
     }
 
+    /**
+     * The constant {@code name} names of {@code type}, an enum, or of an enum among its sealed kinds ({@code State} for
+     * {@code State.SELECTED} where a {@code ButtonState} is taken), its qualifier naming that enum; empty otherwise.
+     */
+    private static Optional<Object> enumOf(Class<?> type, QualifiedName name) {
+        List<Class<?>> enums = type.isEnum() ? List.of(type)
+                : type.isSealed() ? List.of(type.getPermittedSubclasses())
+                : named(name.getQualifier(), type).stream().toList();
+        String constant = name.getName().getIdentifier();
+        for (Class<?> kind : enums) {
+            if (!kind.isEnum() || kind.getEnumConstants() == null) continue;
+            if (!SourceNames.refersTo(name.getQualifier(), JavaNames.canonical(kind))) continue;
+            for (Object each : kind.getEnumConstants()) {
+                if (((Enum<?>) each).name().equals(constant)) return Optional.of(each);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The enum {@code qualifier} names, by its binding or as written in full, loaded beside {@code type} and one of its
+     * kinds ({@code State} where a {@code ButtonState}, an open interface, is taken); empty for any other name.
+     */
+    private static Optional<Class<?>> named(Name qualifier, Class<?> type) {
+        String binary = qualifier.resolveTypeBinding() instanceof ITypeBinding bound && !bound.isRecovered()
+                ? bound.getErasure().getBinaryName() : qualifier.getFullyQualifiedName();
+        // Written in full with no binding, a nested enum's dots are tried as $ from the right (Shade.Tone → Shade$Tone).
+        for (String each = binary; each != null && each.indexOf('.') > 0; each = nestedOnce(each)) {
+            try {
+                Class<?> loaded = Class.forName(each, false, type.getClassLoader());
+                return loaded.isEnum() && type.isAssignableFrom(loaded) ? Optional.of(loaded) : Optional.empty();
+            } catch (ClassNotFoundException | LinkageError e) {
+                // Not a top-level class by that name: one more level nested.
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** {@code binary} with its last package dot read as a nesting, or null when none is left. */
+    private static String nestedOnce(String binary) {
+        int dot = binary.lastIndexOf('.');
+        return dot < 0 ? null : binary.substring(0, dot) + '$' + binary.substring(dot + 1);
+    }
+
     private static boolean enumConstant(Class<?> type, Name name) {
         if (!type.isEnum() || type.getEnumConstants() == null) return false;
         String last = simple(name);
@@ -177,6 +237,8 @@ public final class ExprReader {
     /** Whether {@code type} has a step: a public method of it answering it. */
     static boolean chained(Class<?> type) {
         if (type == null || type.isPrimitive() || type.isArray() || type == Object.class) return false;
+        // A factory answering the type itself makes a chain too (Stop.of("x")): read as calls, it is written as them.
+        if (ChainReader.chainType(type)) return true;
         for (Method method : publicMethods(type)) {
             if (!Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
                     && !method.isSynthetic() && !method.isBridge() && type.isAssignableFrom(method.getReturnType()))

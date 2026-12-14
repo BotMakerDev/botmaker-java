@@ -3,11 +3,8 @@
 
 package com.botmaker.java.grammar.chains;
 
-import com.botmaker.bot.chains.Call;
-import com.botmaker.bot.chains.Chains;
 import com.botmaker.java.grammar.SourceFormatter;
 import com.botmaker.java.grammar.SourceNode;
-import com.botmaker.java.grammar.SourceParser;
 import com.botmaker.java.parse.JavaLevel;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.ASTMatcher;
@@ -29,32 +26,18 @@ import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 
-import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Executable;
-import java.lang.reflect.GenericArrayType;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
 /**
- * A woven plugin value written as the calls it was built by (spec {@code 2026-12-11-recorded-chains-design.md} § 4).
- *
- * <p>The chain is {@linkplain Chains#compact compacted} first, so a link called twice is written once, at its first
- * place. With no old tree the whole chain is written. Over an old tree it is an edit, through {@code ASTRewrite} on the
- * text the old tree was read from: the longest common prefix of calls of the same name stays, a call in it whose
- * arguments changed has only its arguments replaced, and the rest is rebuilt after the last kept call. So a comment
- * between two calls and the author's line breaks stay. A {@code $named} reference is written as the name it holds, a
- * stand-in and an opaque call as the text they were read from.
- *
- * <p>A value with no recorded calls is never written: the host would have to guess its factory (an anti-goal).
+ * A chain written as Java from its steps, the {@link Piece}s {@code ExprWriter} hands it (spec
+ * {@code 2026-12-13-plugin-expressions-design.md} § 5.3). With no old tree the whole chain is written. Over an old tree
+ * it is an edit, through {@code ASTRewrite} on the text the old tree was read from: the longest common prefix of calls
+ * of the same name stays, a call in it whose arguments changed has only its arguments replaced, and the rest is rebuilt
+ * after the last kept call. So a comment between two calls and the author's line breaks stay.
  */
 public final class ChainWriter {
 
@@ -75,51 +58,9 @@ public final class ChainWriter {
         }
     }
 
-    /** Whether {@code value} holds the calls it was built by. */
-    public static boolean chained(Object value) {
-        return value != null && Chains.of(value).isPresent();
-    }
-
-    /**
-     * The sentence a write of a woven value with no calls answers, or empty when {@code value} has calls or is of a
-     * type no build wove: "Act has no calls: build it by Act.press(…) and its links."
-     */
-    public static Optional<String> chainless(Object value) {
-        if (value == null || chained(value) || !ChainReader.chainType(value.getClass())) return Optional.empty();
-        Class<?> type = value.getClass();
-        String shown = type.getSimpleName();
-        String factory = Arrays.stream(type.getMethods())
-                .filter(m -> Modifier.isStatic(m.getModifiers()) && type.isAssignableFrom(m.getReturnType()))
-                .filter(m -> !m.isSynthetic() && !m.getName().contains("$"))
-                .sorted(Comparator.comparing((Method m) -> m.getParameterCount() == 0).thenComparing(Method::getName))
-                .map(m -> shown + "." + m.getName() + (m.getParameterCount() == 0 ? "()" : "(…)"))
-                .findFirst().orElse("its factories");
-        return Optional.of(shown + " has no calls: build it by " + factory + " and its links.");
-    }
-
-    /** {@code value}'s chain written whole in {@code spelling}'s tree; empty with no chain or a part unwritable. */
-    public static Optional<Expression> write(Object value, Spelling spelling) {
-        return pieces(value, spelling, true).map(pieces -> whole(pieces, spelling));
-    }
-
     /** {@code pieces} written whole in {@code spelling}'s tree, the first a reference or a factory. */
     public static Expression whole(List<Piece> pieces, Spelling spelling) {
         return whole(pieces, pieces.size(), null, spelling.ast(), spelling);
-    }
-
-    /**
-     * {@code value}'s chain written as an edit of {@code old}, answering the edited expression's text: {@code old}'s
-     * own slice, unchanged where the chain kept it. Empty with no chain, a part unwritable, or an old tree that does
-     * not carry the text it was read from.
-     */
-    public static Optional<String> rewrite(Object value, SourceNode old, Spelling spelling) {
-        Optional<List<Piece>> written = pieces(value, spelling, true);
-        if (written.isEmpty()) return Optional.empty();
-        // The calls as made, before compacting: a value read and written back unchanged keeps a call the author
-        // repeated or one equality does not see.
-        Optional<List<Piece>> made = pieces(value, spelling, false);
-        return rewrite(written.get(), made.orElse(null), old, spelling,
-                (argument, was) -> chained(argument) ? rewrite(argument, was, spelling) : Optional.empty());
     }
 
     /**
@@ -137,6 +78,14 @@ public final class ChainWriter {
          */
         default Optional<List<Piece>> pieces(Object argument) {
             return Optional.empty();
+        }
+
+        /**
+         * Whether {@code old}, read as what it is, is {@code argument}: an argument the bot wrote its own way
+         * ({@code Duration.ofHours(4)}, a class named in full) and not changed stays as written, never spelled anew.
+         */
+        default boolean same(Object argument, SourceNode old) {
+            return false;
         }
     }
 
@@ -319,95 +268,6 @@ public final class ChainWriter {
     public record Link(String name, List<Expression> arguments, List<Object> values, Class<?> owner,
                        boolean created) implements Piece {}
 
-    private static Optional<List<Piece>> pieces(Object value, Spelling spelling, boolean compacted) {
-        Optional<List<Call>> calls = value == null ? Optional.empty() : Chains.of(value);
-        if (calls.isEmpty() || calls.get().isEmpty()) return Optional.empty();
-        List<Call> compact = calls.get();
-        if (compacted) {
-            try {
-                compact = Chains.compact(compact);
-            } catch (RuntimeException uncompacted) {
-                compact = calls.get();
-            }
-        }
-        List<Piece> out = new ArrayList<>();
-        for (int i = 0; i < compact.size(); i++) {
-            Optional<Piece> piece = piece(compact.get(i), i, spelling);
-            if (piece.isEmpty()) return Optional.empty();
-            out.add(piece.get());
-        }
-        return Optional.of(out);
-    }
-
-    private static Optional<Piece> piece(Call call, int index, Spelling spelling) {
-        AST ast = spelling.ast();
-        List<Object> values = new ArrayList<>();
-        return switch (call) {
-            case Call.Opaque opaque -> SourceParser.expression(ast, opaque.source()) instanceof MethodInvocation read
-                    && read.getExpression() == null
-                    ? Optional.of(new Link(read.getName().getIdentifier(), copies(ast, read.arguments()), List.of(),
-                            null, false))
-                    : Optional.empty();
-            case Call.Invoked invoked when invoked.method().getName().equals("$named") ->
-                    index == 0 && invoked.args().size() == 1 && invoked.args().getFirst() instanceof String name
-                            ? Optional.ofNullable(SourceParser.expression(ast, name)).map(Head::new)
-                            : Optional.empty();
-            case Call.Invoked invoked when invoked.method() instanceof Constructor<?> constructor ->
-                    index == 0 ? arguments(invoked, spelling, values).map(arguments -> new Link(
-                            constructor.getDeclaringClass().getSimpleName(), arguments,
-                            Collections.unmodifiableList(values), constructor.getDeclaringClass(), true))
-                            : Optional.empty();
-            case Call.Invoked invoked -> arguments(invoked, spelling, values).map(arguments -> new Link(
-                    invoked.method().getName(), arguments, Collections.unmodifiableList(values),
-                    Modifier.isStatic(invoked.method().getModifiers()) ? invoked.method().getDeclaringClass() : null,
-                    false));
-        };
-    }
-
-    private static List<Expression> copies(AST ast, List<?> nodes) {
-        List<Expression> out = new ArrayList<>();
-        for (Object node : nodes) out.add(JavaLevel.copy(ast, (Expression) node));
-        return out;
-    }
-
-    /**
-     * A call's arguments, each by its parameter's type; a varargs array as one argument per element. Each written
-     * argument's value is added to {@code values}.
-     */
-    private static Optional<List<Expression>> arguments(Call.Invoked call, Spelling spelling, List<Object> values) {
-        Executable method = call.method();
-        Type[] types = method.getGenericParameterTypes();
-        Class<?>[] raw = method.getParameterTypes();
-        if (types.length != call.args().size()) return Optional.empty();
-        List<Expression> out = new ArrayList<>();
-        for (int i = 0; i < types.length; i++) {
-            Object argument = call.args().get(i);
-            if (method.isVarArgs() && i == types.length - 1 && argument != null && argument.getClass().isArray()) {
-                Type each = types[i] instanceof GenericArrayType array ? array.getGenericComponentType()
-                        : raw[i].getComponentType();
-                for (int j = 0; j < Array.getLength(argument); j++) {
-                    Optional<Expression> written = argument(each, Array.get(argument, j), spelling);
-                    if (written.isEmpty()) return Optional.empty();
-                    out.add(written.get());
-                    values.add(Array.get(argument, j));
-                }
-                continue;
-            }
-            Optional<Expression> written = argument(types[i], argument, spelling);
-            if (written.isEmpty()) return Optional.empty();
-            out.add(written.get());
-            values.add(argument);
-        }
-        return Optional.of(out);
-    }
-
-    private static Optional<Expression> argument(Type type, Object value, Spelling spelling) {
-        if (value == null) return Optional.of(spelling.ast().newNullLiteral());
-        Optional<String> source = StandIns.source(value);
-        if (source.isPresent()) return Optional.ofNullable(SourceParser.expression(spelling.ast(), source.get()));
-        return spelling.argument(type, value);
-    }
-
     /**
      * The last {@code count} pieces built in {@code ast} on {@code base}, or on a static factory's class when
      * {@code base} is {@code null}.
@@ -489,7 +349,7 @@ public final class ChainWriter {
 
     /**
      * The old tree's calls, innermost first, lined up with the pieces: the receiver of the innermost call first when
-     * the chain starts at a {@code $named} reference ({@code Marks.A.then(…)}), and the whole tree when it is no call.
+     * the chain starts at a bot's constant ({@code Marks.A.then(…)}), and the whole tree when it is no call.
      */
     private static List<Expression> olds(Expression top, boolean headed) {
         List<Expression> calls = new ArrayList<>();
@@ -596,6 +456,7 @@ public final class ChainWriter {
         if (old.subtreeMatch(new ASTMatcher(), link.arguments().get(index))) return true;
         if (link.values().size() != link.arguments().size()) return false;
         SourceNode was = new SourceNode(old, text);
+        if (nested.same(link.values().get(index), was)) return true;
         return nested.rewrite(link.values().get(index), was).filter(was.source()::equals).isPresent();
     }
 }

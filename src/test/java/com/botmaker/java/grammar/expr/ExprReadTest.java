@@ -4,6 +4,7 @@
 package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.expr.fixture.Do;
+import com.botmaker.java.grammar.expr.fixture.Shade;
 import com.botmaker.plugin.api.value.Expr;
 import org.junit.jupiter.api.Test;
 
@@ -90,6 +91,14 @@ class ExprReadTest {
         assertEquals(Optional.of("Pictures.OK"), expr.label());
         assertEquals(OK, expr.value());
         assertInstanceOf(HostExpr.Constant.class, ((HostExpr<?>) expr).part());
+    }
+
+    @Test
+    void anEnumConstantNoGrammarDeclaresReadsAsItself() {
+        String tone = "com.botmaker.java.grammar.expr.fixture.Shade.Tone.DARK";
+
+        assertEquals(Shade.Tone.DARK, read(tone, Shade.Tone.class).value());
+        assertEquals(Shade.Tone.DARK, read(tone, Shade.class).value());
     }
 
     @Test

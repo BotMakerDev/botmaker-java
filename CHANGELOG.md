@@ -7,6 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **Nothing reads recorded calls** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 9): `ExpressionReader`
+  drops the `Chains.woven` and `$named` cases, `ChainWriter` keeps only the edit of an old tree from an `Expr`'s
+  pieces, and `ChainReader` reads a bot's chain by calling its methods, overloads tried strict first, a link that
+  fails leaving the whole chain unread. A chain type is also one with a static factory answering itself.
+- **A run's own value is written by its declared factory, or refused** (2026-12-14, phase 9, spec §5.3):
+  `ValueWriter` refuses a chain type's value its factory does not rebuild whole, and `ValueGrammar.unwritable(value)`
+  says why, naming the type ("Do has no declared factory, so a Do a run made cannot be written as Java; …").
+  `ValueGrammar.initializer(Expr, SourceNode)` writes an expression as a field's fully qualified initialiser.
+- **An unchanged argument keeps the bot's spelling** (2026-12-14, phase 9): an `Expr` written over its own tree
+  reads each old argument back (`ExprWriter.Reader`) and keeps the node it equals, so `Duration.ofHours(4)` is
+  never respelled `ofHours(4L)` and a class the bot named in full stays so.
+- **An enum constant reads with no grammar declaring its enum** (2026-12-14, phase 9): `State.SELECTED` where a
+  `ButtonState` (an interface the enum implements, sealed or not) or a `State` is taken reads as the constant itself,
+  no longer as a bot's constant with no value.
+
 - **A call answering another type ends a chain** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 8b):
   `HostExpr.then` adds it as a step, written after the chain and read back by its type; a method reference the host
   found carries the imports it needs (`MethodRef.imports`).

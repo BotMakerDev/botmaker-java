@@ -52,9 +52,18 @@ public final class ExprWriter {
      * an edit (no old tree, or {@code now} is no chain and differs from it), and the caller writes it whole.
      */
     public static Optional<String> rewrite(Expr<?> now, SourceNode old, Spelling spelling) {
+        return rewrite(now, old, spelling, (type, node) -> Optional.empty());
+    }
+
+    /**
+     * {@link #rewrite(Expr, SourceNode, Spelling)}, an old part {@code reader} reads as the new one's equal kept as
+     * the bot wrote it ({@code Duration.ofHours(4)} never respelled {@code ofHours(4L)}).
+     */
+    public static Optional<String> rewrite(Expr<?> now, SourceNode old, Spelling spelling, Reader reader) {
         if (old == null || old.node() == null || old.text() == null) return Optional.empty();
         HostExpr<?> host = HostExpr.adopt(now);
         if (!(host.part() instanceof Chain)) {
+            if (same(host, old, reader)) return Optional.of(old.source());
             return expression(host, host.type(), spelling)
                     .filter(written -> old.node().subtreeMatch(new ASTMatcher(), written))
                     .map(same -> old.source());
@@ -65,7 +74,12 @@ public final class ExprWriter {
             @Override
             public Optional<String> rewrite(Object argument, SourceNode was) {
                 return argument instanceof HostExpr<?> nested && nested.part() instanceof Chain
-                        ? ExprWriter.rewrite(nested, was, spelling) : Optional.empty();
+                        ? ExprWriter.rewrite(nested, was, spelling, reader) : Optional.empty();
+            }
+
+            @Override
+            public boolean same(Object argument, SourceNode was) {
+                return argument instanceof HostExpr<?> nested && ExprWriter.same(nested, was, reader);
             }
 
             @Override
@@ -74,6 +88,17 @@ public final class ExprWriter {
                         ? ExprWriter.pieces(nested, spelling) : Optional.empty();
             }
         });
+    }
+
+    /** How a part of the old tree is read back as an expression of a type; empty when it does not read. */
+    @FunctionalInterface
+    public interface Reader {
+        Optional<? extends Expr<?>> read(Class<?> type, SourceNode node);
+    }
+
+    /** Whether {@code old}, read as {@code now}'s type, is {@code now}'s equal: nothing to write over it. */
+    private static boolean same(HostExpr<?> now, SourceNode old, Reader reader) {
+        return reader.read(now.type(), old).map(HostExpr::adopt).filter(now::equals).isPresent();
     }
 
     private static Optional<Expression> expression(HostExpr<?> expr, Type declared, Spelling spelling) {

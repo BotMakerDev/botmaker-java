@@ -62,6 +62,19 @@ class ExprWriteTest {
         assertEquals("Do.press(Pictures.OK).between(base  *  2, 7)", write(edited, source).source());
     }
 
+    /**
+     * An argument the bot wrote its own way and nobody changed stays so, though the host would spell its value
+     * otherwise: {@code 0x2} is not respelled {@code 2} (as {@code Duration.ofHours(4)} was {@code ofHours(4L)}).
+     */
+    @Test
+    void anUnchangedArgumentKeepsTheBotsSpelling() {
+        String source = "Do.press(Pictures.OK).between(0x2, 5).first()";
+        assertEquals(source, write(read(source, Do.class), source).source());
+
+        Expr<Do> edited = read(source, Do.class).remove(Do::first).add(Do::last);
+        assertEquals("Do.press(Pictures.OK).between(0x2, 5).last()", write(edited, source).source());
+    }
+
     /** A base in parentheses keeps them: without, the call would bind to b alone. */
     @Test
     void parenthesizedBaseKept() {

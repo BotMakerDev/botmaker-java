@@ -159,10 +159,10 @@ class ChainValuesTest {
         assertEquals(Optional.of(owner + ".of(3).held(200)"),
                 grammar.initializer(Chime.class, new Chime(3, 200)).map(JavaValue::source));
         assertEquals(Optional.of(new Chime(3, 200)), grammar.valueOf(Chime.class, "Chime.of(3).held(200)"));
-        assertEquals(Optional.of(owner + ".of(3)"),
-                ValueGrammar.of(List.of(), List.of(CHIME)).initializer(Chime.class, new Chime(3, 200))
-                        .map(JavaValue::source),
-                "no chain declared: the factory writes it as it always did");
+        ValueGrammar factoryOnly = ValueGrammar.of(List.of(), List.of(CHIME));
+        assertEquals(Optional.empty(), factoryOnly.initializer(Chime.class, new Chime(3, 200)),
+                "no chain declared: refused, never written by the factory without its hold");
+        assertTrue(factoryOnly.unwritable(new Chime(3, 200)).isPresent());
     }
 
     @Test
