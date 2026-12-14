@@ -24,7 +24,7 @@ import java.util.Optional;
  * a sink copies it into the file's own tree ({@link #copyInto}), where {@code ASTRewrite} lays it out. Nothing
  * on the way from a value to a file is text.
  *
- * <p>{@link #source()} is for <b>showing</b> the value — a cell's label, {@code ValueContext.source()} — and
+ * <p>{@link #source()} is for <b>showing</b> the value — a cell's label, a kept part's {@code Expr.label()} — and
  * for nothing else: a built node is shown as the formatter lays it out, and an expression kept from a file as
  * its author wrote it.
  *
