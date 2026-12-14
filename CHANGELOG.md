@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- **`HostExpr.all` and `is`** (2026-12-14, plan `2026-12-14-tools-read-expr-parts.md` phase 2): every part of a kind
+  is found through a chain's base and arguments and a supplier's body; whether an expression is a kind is told by
+  its calls as written before its value, the check `as` already made.
+
 - **An import is a node** (2026-12-14, plan `2026-12-13-plugin-expressions.md` phase 11, the user's call):
   `JavaValue.imports()`, `ValueWriter.Names`, `ValueTypes.node`, `ChainWriter.Spelling.imported` and `HostExpr`'s
   `Constant`, `Parameter` and `MethodRef` carry JDT `Name`s, compared as trees; `ImportManager.addImport` takes a

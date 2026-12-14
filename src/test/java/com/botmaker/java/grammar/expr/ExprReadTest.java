@@ -3,6 +3,7 @@
 
 package com.botmaker.java.grammar.expr;
 
+import com.botmaker.java.grammar.expr.fixture.Act;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.java.grammar.expr.fixture.Shade;
 import com.botmaker.plugin.api.value.Expr;
@@ -99,6 +100,28 @@ class ExprReadTest {
 
         assertEquals(Shade.Tone.DARK, read(tone, Shade.Tone.class).value());
         assertEquals(Shade.Tone.DARK, read(tone, Shade.class).value());
+    }
+
+    @Test
+    void everyPartOfAKindFoundPastAMethodReference() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).check(Facts::x).after(List.of(Do.press(Pictures.OK)))", Do.class);
+
+        List<Expr<Do.Picture>> pictures = expr.all(Do.Picture.class);
+
+        assertEquals(2, pictures.size());
+        assertEquals(Optional.of("Pictures.OK"), pictures.getFirst().label());
+        assertEquals(List.of(expr), expr.all(Do.class), "a part that is one is not looked into");
+        assertEquals(1, expr.all(Do.Condition.class).size());
+    }
+
+    @Test
+    void aKindIsToldByItsCallsWhateverItsPlaceTakes() {
+        Expr<Act> tap = read("Act.Tap.of(Pictures.OK).tried()", Act.class);
+
+        assertEquals(Act.class, tap.type(), "the place's type stays the expression's");
+        assertTrue(tap.is(Act.Tap.class));
+        assertFalse(tap.is(Act.Typed.class));
+        assertEquals(Act.Tap.class, tap.all(Act.Tap.class).getFirst().type());
     }
 
     @Test

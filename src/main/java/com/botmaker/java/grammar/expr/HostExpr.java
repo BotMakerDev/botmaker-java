@@ -229,6 +229,22 @@ public final class HostExpr<T> implements Expr<T> {
         return List.copyOf(chain.steps().getFirst().args());
     }
 
+    /** Every part of {@code kind}: this one, else each call's base and arguments and a supplier's body, looked through. */
+    @Override
+    public <A> List<Expr<A>> all(Class<A> kind) {
+        if (is(kind)) return List.of(as(kind));
+        List<Expr<A>> found = new ArrayList<>();
+        switch (part) {
+            case Chain chain -> {
+                if (chain.base() != null) found.addAll(chain.base().all(kind));
+                for (Step step : chain.steps()) for (HostExpr<?> arg : step.args()) found.addAll(arg.all(kind));
+            }
+            case Supplied supplied -> found.addAll(supplied.body().all(kind));
+            default -> {}
+        }
+        return List.copyOf(found);
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public T value() {
@@ -390,7 +406,7 @@ public final class HostExpr<T> implements Expr<T> {
     @SuppressWarnings("unchecked")
     public <S> Expr<S> as(Class<S> kind) {
         if (kind == type) return (Expr<S>) this;
-        if (!kind.isAssignableFrom(type) && !isA(kind)) {
+        if (!is(kind)) {
             throw new IllegalArgumentException("This " + type.getSimpleName() + " (" + this + ") is no "
                     + kind.getSimpleName());
         }
@@ -404,7 +420,9 @@ public final class HostExpr<T> implements Expr<T> {
      * after it is one of {@code kind}'s own (an {@code Input} step on a {@code Button.of}, read before its value), else
      * its value is one.
      */
-    private boolean isA(Class<?> kind) {
+    @Override
+    public boolean is(Class<?> kind) {
+        if (kind.isAssignableFrom(type)) return true;
         List<Step> steps = steps();
         if (!steps.isEmpty()) {
             Executable last = steps.getLast().method();
