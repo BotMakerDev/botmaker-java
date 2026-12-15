@@ -210,6 +210,33 @@ public final class ValueTypes {
         return spelled(type, true);
     }
 
+    /**
+     * {@code type} as a person reads it, every class and container by its simple name: {@code List<TwoStepWay>}.
+     * Only shown, never written: two classes of one simple name read alike.
+     */
+    public static String shownName(Type type) {
+        return switch (type) {
+            case Class<?> cls -> JavaNames.simple(cls);
+            case Unknown unknown -> unknown.written();
+            case Parameterized parameterized -> parameterized.raw().getSimpleName()
+                    + shownArguments(parameterized.arguments());
+            case BotClass bot -> bot.qualifiedName().substring(bot.qualifiedName().lastIndexOf('.') + 1)
+                    + shownArguments(bot.arguments());
+            case null -> "";
+            default -> type.getTypeName();
+        };
+    }
+
+    private static String shownArguments(List<Type> arguments) {
+        if (arguments.isEmpty()) return "";
+        StringBuilder out = new StringBuilder("<");
+        for (int i = 0; i < arguments.size(); i++) {
+            if (i > 0) out.append(", ");
+            out.append(shownName(arguments.get(i)));
+        }
+        return out.append('>').toString();
+    }
+
     private static String spelled(Type type, boolean whole) {
         return switch (type) {
             case Class<?> cls -> whole ? JavaNames.canonical(cls) : JavaNames.simple(cls);

@@ -5,6 +5,13 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
+## [Unreleased]
+
+### Added
+
+- `ValueTypes.shownName`: a type as a person reads it, every class by its simple name (`List<TwoStepWay>`), for a
+  label only.
+
 ## [0.6.0] — 2026-12-14
 
 - **A step before a `then` is read** (2026-12-14): `HostExpr.has` and `args` find a step on a type the chain passed
