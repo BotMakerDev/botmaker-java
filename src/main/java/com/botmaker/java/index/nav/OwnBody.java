@@ -56,6 +56,7 @@ import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -87,11 +88,31 @@ import java.util.function.BiPredicate;
  * @param returns   what it gives, a qualified erasure, or {@code void}
  * @param imports   the types {@code body} names, qualified
  * @param problem   why its body cannot serve, or {@code null}
- * @param skeleton  the {@code @Migrate} rule naming it, on one line, its body left to fill
+ * @param rule      the {@code @Migrate} rule naming it, its body left to fill
  */
 public record OwnBody(Path file, int start, Migrate.Kind kind, String owner, String name, List<String> params,
                       List<String> types, boolean self, String body, boolean statement, String returns,
-                      Set<String> imports, String problem, String skeleton) {
+                      Set<String> imports, String problem, Rule rule) {
+
+    /**
+     * The {@code @Migrate} rule a library owes for an element whose body cannot serve, as a tree a file can take a copy
+     * of ({@link JavaLevel#copy}).
+     *
+     * @param method  the rule, in an {@link AST} of its own, its body empty
+     * @param imports the qualified names of the types it writes, {@code Migrate} among them, that a file holding it
+     *                imports
+     */
+    public record Rule(MethodDeclaration method, Set<String> imports) {
+
+        public Rule {
+            imports = Collections.unmodifiableSet(new LinkedHashSet<>(imports));
+        }
+    }
+
+    /** {@link #rule()} on one line, for a person to read. */
+    public String skeleton() {
+        return rule.method().toString().replaceAll("\\s+", " ").strip();
+    }
 
     /** What a source holding such an element writes: a reason to parse it, never the answer. */
     private static final String MARK = "forRemoval";
@@ -331,9 +352,9 @@ public record OwnBody(Path file, int start, Migrate.Kind kind, String owner, Str
         }
 
         private void add(ASTNode node, Migrate.Kind kind, ITypeBinding owner, String name, Reading read, boolean self,
-                         boolean statement, String returns, List<String> params, List<String> types, String skeleton) {
+                         boolean statement, String returns, List<String> params, List<String> types, Rule rule) {
             out.add(new OwnBody(file, node.getStartPosition(), kind, erased(owner), name, params, types, self,
-                    read.text(), statement, returns, read.imports(), read.problem(), skeleton));
+                    read.text(), statement, returns, read.imports(), read.problem(), rule));
         }
 
         /** A name for the receiver that nothing in {@code method} is spelled like. */
@@ -357,8 +378,16 @@ public record OwnBody(Path file, int start, Migrate.Kind kind, String owner, Str
 
         /** The rule that names the element, its signature written as the element writes it and its body empty. */
         @SuppressWarnings("unchecked")
-        private static String skeleton(AST ast, Migrate.Kind kind, ITypeBinding owner, String name, Type returns,
-                                       List<?> parameters, List<?> typeParameters, boolean self) {
+        private static Rule skeleton(AST source, Migrate.Kind kind, ITypeBinding owner, String name, Type returns,
+                                     List<?> parameters, List<?> typeParameters, boolean self) {
+            // A tree of its own, so that it outlives the index that read the element and can be copied into a file.
+            AST ast = JavaLevel.of(source).newAst();
+            Set<String> imports = new LinkedHashSet<>(List.of(Migrate.class.getName(),
+                    owner.getErasure().getQualifiedName()));
+            List<ASTNode> written = new ArrayList<>(List.of(returns));
+            parameters.forEach(each -> written.add((ASTNode) each));
+            typeParameters.forEach(each -> written.add((ASTNode) each));
+            for (ASTNode node : written) imports.addAll(named(node));
             MethodDeclaration rule = ast.newMethodDeclaration();
             NormalAnnotation mark = ast.newNormalAnnotation();
             mark.setTypeName(ast.newSimpleName(Migrate.class.getSimpleName()));
@@ -390,8 +419,37 @@ public record OwnBody(Path file, int start, Migrate.Kind kind, String owner, Str
                 rule.parameters().add(parameter);
             }
             rule.setBody(ast.newBlock());
-            // Read by a person, on one line: never written into a file as it is.
-            return rule.toString().replaceAll("\\s+", " ").strip();
+            return new Rule(rule, imports);
+        }
+
+        /**
+         * The types {@code node} names that a file holding a copy of it imports: each name's first part that binds to
+         * a type, by its erasure's qualified name; {@code java.lang}'s, type variables and package-qualified names
+         * none.
+         */
+        private static Set<String> named(ASTNode node) {
+            Set<String> out = new LinkedHashSet<>();
+            node.accept(new ASTVisitor() {
+                @Override
+                public boolean visit(QualifiedName name) {
+                    Name first = name;
+                    while (first instanceof QualifiedName qualified) first = qualified.getQualifier();
+                    first.accept(this);
+                    return false;
+                }
+
+                @Override
+                public boolean visit(SimpleName name) {
+                    if (name.isDeclaration() || !(name.resolveBinding() instanceof ITypeBinding type)) return false;
+                    if (type.isTypeVariable() || type.isPrimitive() || type.isRecovered()) return false;
+                    ITypeBinding erased = type.getErasure();
+                    IPackageBinding pkg = erased.getPackage();
+                    if (pkg != null && pkg.getName().equals("java.lang") && !erased.isMember()) return false;
+                    out.add(erased.getQualifiedName());
+                    return false;
+                }
+            });
+            return out;
         }
 
         private static MemberValuePair pair(AST ast, String name, Expression value) {

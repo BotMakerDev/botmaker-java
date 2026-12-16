@@ -10,7 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - `OwnBody` (2026-12-16): what a deprecated element's own body says replaces it, written as a bot would write it, or
-  why it cannot be, with the `@Migrate` rule owed instead.
+  why it cannot be, with the `@Migrate` rule owed instead: `OwnBody.Rule`, a `MethodDeclaration` in a tree of its own
+  and the imports its types need, read from bindings, so a file can take a copy (`skeleton()` is it on one line).
 - `HostExpr.allArgs` (2026-12-16): the arguments of every call of a step, not of the first alone.
 - `HostExpr.last` (2026-12-16): which of several calls was written last.
 
