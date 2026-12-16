@@ -3,10 +3,12 @@
 
 package com.botmaker.java.grammar.expr;
 
+import com.botmaker.java.grammar.ValueGrammar;
 import com.botmaker.java.grammar.expr.fixture.Act;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.java.grammar.expr.fixture.Shade;
 import com.botmaker.plugin.api.value.Expr;
+import com.botmaker.plugin.api.value.PluginType;
 import com.botmaker.plugin.api.value.Ref;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +24,8 @@ import static com.botmaker.java.grammar.expr.ExprTesting.read;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +57,29 @@ class ExprReadTest {
         assertEquals(List.of(1, 2), twice.args(BETWEEN).stream().map(Expr::value).toList(), "the first call alone");
         assertEquals(List.of(1, 2, 3, 4), twice.allArgs(BETWEEN).stream().map(Expr::value).toList());
         assertEquals(List.of(), twice.allArgs(SERVES));
+    }
+
+    @Test
+    void theCallWrittenLastIsFound() {
+        Ref.Of1<Do, Do> first = Do::first;
+        Ref.Of1<Do, Do> last = Do::last;
+
+        assertEquals(Optional.of(first), read("Do.press(Pictures.OK).last().between(1, 2).first()", Do.class)
+                .last(List.of(first, last)));
+        assertEquals(Optional.of(last), read("Do.press(Pictures.OK).first().last()", Do.class)
+                .last(List.of(first, last)));
+        assertEquals(Optional.empty(), read("Do.press(Pictures.OK)", Do.class).last(List.of(first, last)));
+    }
+
+    @Test
+    void aChainsCallsRunOnceHoweverOftenItsValueIsAsked() {
+        Expr<Do> expr = read("Do.press(Pictures.OK).first()", Do.class);
+
+        assertSame(expr.value(), expr.value());
+        assertNotSame(expr.value(), expr.add(Do::last).value(), "an edit is another expression");
+        Expr<Do> unreadable = read("Do.press(Pictures.OK).between(base * 2, 5)", Do.class);
+        assertSame(assertThrows(Expr.Unreadable.class, unreadable::value),
+                assertThrows(Expr.Unreadable.class, unreadable::value), "nor is one that cannot run tried again");
     }
 
     @Test
@@ -128,6 +155,20 @@ class ExprReadTest {
 
         assertEquals(Shade.Tone.DARK, read(tone, Shade.Tone.class).value());
         assertEquals(Shade.Tone.DARK, read(tone, Shade.class).value());
+    }
+
+    /** With no binding to say which enum a simple name is, the ones the grammar declares are asked. */
+    @Test
+    void aDeclaredEnumIsFoundByItsSimpleNameWhereItsInterfaceIsTaken() {
+        PluginType<Shade.Tone> tone = new PluginType<>() {
+            @Override public Class<Shade.Tone> type() { return Shade.Tone.class; }
+            @Override public Shade.Tone fresh() { return Shade.Tone.LIGHT; }
+        };
+        ValueGrammar declared = ValueGrammar.of(List.of(tone), List.of());
+
+        assertEquals(Shade.Tone.DARK, declared.expression(Shade.class, ExprTesting.node("Tone.DARK"), ExprTesting.BOT)
+                .orElseThrow().value());
+        assertThrows(Expr.Unreadable.class, () -> read("Tone.DARK", Shade.class).value());
     }
 
     @Test

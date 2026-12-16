@@ -10,9 +10,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - `HostExpr.allArgs` (2026-12-16): the arguments of every call of a step, not of the first alone.
+- `HostExpr.last` (2026-12-16): which of several calls was written last.
+
+### Changed
+
+- `HostExpr` runs a chain's calls once (2026-12-16), however often its value is asked: `all` asked it again at every
+  part it looked through.
 
 ### Fixed
 
+- An enum the grammar declares is read by its simple name where its interface is taken (2026-12-16), `State.SELECTED`
+  for a `ButtonState`: only a bound or fully written name was.
 - `HostExpr.all` finds what a `() -> body` the bot wrote answers (2026-12-16): only a supplier a plugin built was
   looked through, so `.over(() -> Screens.SHOP.selling)` named nothing once read back.
 

@@ -115,6 +115,22 @@ public final class HostExpr<T> implements Expr<T> {
     private final Part part;
     private final Supplier<Optional<Object>> reading;
     private volatile Optional<Object> read;
+    private volatile Ran ran;
+
+    /**
+     * What a chain's calls made when first asked, or why they could not. Kept, as the chain never changes:
+     * {@link #is} asks the value of every part {@link #all} looks through.
+     */
+    private record Ran(Object value, Unreadable failed) {
+
+        static Ran of(Chain chain) {
+            try {
+                return new Ran(run(chain), null);
+            } catch (Unreadable failed) {
+                return new Ran(null, failed);
+            }
+        }
+    }
 
     private HostExpr(Class<T> type, Part part, Supplier<Optional<Object>> reading) {
         this.type = Objects.requireNonNull(type, "type");
@@ -262,7 +278,15 @@ public final class HostExpr<T> implements Expr<T> {
     private Object evaluate() {
         return switch (part) {
             case Plain plain -> plain.value();
-            case Chain chain -> run(chain);
+            case Chain chain -> {
+                Ran known = ran;
+                if (known == null) {
+                    known = Ran.of(chain);
+                    ran = known;
+                }
+                if (known.failed() != null) throw known.failed();
+                yield known.value();
+            }
             // Asked lazily, as the bot's own supplier is: a field declared after the one naming it.
             case Supplied supplied -> (Supplier<Object>) supplied.body()::evaluate;
             default -> {
@@ -338,6 +362,18 @@ public final class HostExpr<T> implements Expr<T> {
         // A factory or a constructor is called once, where the chain starts: no later step is the same executable.
         return steps().stream().filter(step -> same(step.method(), first.get().method()))
                 .<Expr<?>>flatMap(step -> step.args().stream()).toList();
+    }
+
+    @Override
+    public Optional<Ref> last(List<? extends Ref> calls) {
+        for (Step step : steps().reversed()) {
+            for (Ref call : calls) {
+                if (stepOf(call).filter(first -> same(first.method(), step.method())).isPresent()) {
+                    return Optional.of(call);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     @Override

@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * The bot's expression read as an {@link Expr} (spec {@code 2026-12-13-plugin-expressions-design.md} § 5.3), with
@@ -207,12 +208,14 @@ public final class ExprReader {
 
     /**
      * The constant {@code name} names of {@code type}, an enum, or of an enum among its sealed kinds ({@code State} for
-     * {@code State.SELECTED} where a {@code ButtonState} is taken), its qualifier naming that enum; empty otherwise.
+     * {@code State.SELECTED} where a {@code ButtonState} is taken), or of an enum the grammar declares that is one of an
+     * open interface's, its qualifier naming that enum; empty otherwise.
      */
-    private static Optional<Object> enumOf(Class<?> type, QualifiedName name) {
+    private Optional<Object> enumOf(Class<?> type, QualifiedName name) {
         List<Class<?>> enums = type.isEnum() ? List.of(type)
                 : type.isSealed() ? List.of(type.getPermittedSubclasses())
-                : named(name.getQualifier(), type).stream().toList();
+                : Stream.concat(named(name.getQualifier(), type).stream(), owners.stream()
+                        .filter(owner -> type.isInterface() && type.isAssignableFrom(owner))).toList();
         String constant = name.getName().getIdentifier();
         for (Class<?> kind : enums) {
             if (!kind.isEnum() || kind.getEnumConstants() == null) continue;
