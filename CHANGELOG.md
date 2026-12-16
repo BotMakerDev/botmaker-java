@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `OwnBody` (2026-12-16): what a deprecated element's own body says replaces it, written as a bot would write it, or
+  why it cannot be, with the `@Migrate` rule owed instead.
 - `HostExpr.allArgs` (2026-12-16): the arguments of every call of a step, not of the first alone.
 - `HostExpr.last` (2026-12-16): which of several calls was written last.
 

@@ -31,7 +31,8 @@ no state, no files and no UI: a caller passes text or trees and gets text or tre
   pools read off its bound tree (2026-11-15); `BotIndex`, the whole bot parsed
   in one batch with bindings, cached by content, over sources the caller hands in; `nav`, where a binding is used
   (`Usages`, `Uses`, `StructureKind`), the renames and deletes planned from that (`Refactor`, `TypeRename`,
-  `TypeDelete`) and `TextSearch`. `BotIndex` keeps one cached index and stamps the classpath's jars, and
+  `TypeDelete`), `OwnBody` (2026-12-16, what a library's deprecated element says replaces it by its own body; the
+  caller says which packages a bot may name, a plugin's layout being plugin-host's to know) and `TextSearch`. `BotIndex` keeps one cached index and stamps the classpath's jars, and
   `ApiDocsParser` reads a sources jar: the module's two reads of files, moved as they were from Studio.
 - `edit`: the rewrites of a unit: `EditContext`, `ImportManager`, `BlockId`, `factories` (`InitializerFactory`,
   `ExpressionFactory`), `handlers` and `helpers` (`AstRewriteHelper`, `LocalUses`); `guard`, whether an edit adds a
