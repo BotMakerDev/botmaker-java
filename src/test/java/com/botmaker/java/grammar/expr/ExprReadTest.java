@@ -7,10 +7,12 @@ import com.botmaker.java.grammar.expr.fixture.Act;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.java.grammar.expr.fixture.Shade;
 import com.botmaker.plugin.api.value.Expr;
+import com.botmaker.plugin.api.value.Ref;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static com.botmaker.java.grammar.expr.ExprTesting.BETWEEN;
 import static com.botmaker.java.grammar.expr.ExprTesting.OK;
@@ -45,6 +47,15 @@ class ExprReadTest {
     }
 
     @Test
+    void everyCallsArgumentsAreReadInTheOrderWritten() {
+        Expr<Do> twice = read("Do.press(Pictures.OK).between(1, 2).first().between(3, 4)", Do.class);
+
+        assertEquals(List.of(1, 2), twice.args(BETWEEN).stream().map(Expr::value).toList(), "the first call alone");
+        assertEquals(List.of(1, 2, 3, 4), twice.allArgs(BETWEEN).stream().map(Expr::value).toList());
+        assertEquals(List.of(), twice.allArgs(SERVES));
+    }
+
+    @Test
     void parameterReference() {
         Expr<Do> expr = read("Do.press(Pictures.OK).says(Farm::name)", Do.class);
 
@@ -72,6 +83,23 @@ class ExprReadTest {
         assertEquals(Optional.of("base * 2"), args.get(0).label());
         assertEquals(5, args.get(1).value());
         assertThrows(Expr.Unreadable.class, expr::value, "base has no value here, so neither has the chain");
+    }
+
+    /** {@code () -> body} stays as written, and {@code all} finds what it answers; no other lambda is looked into. */
+    @Test
+    void aWrittenSuppliersBodyIsLookedThrough() {
+        String source = "Do.press(Pictures.OK).over(() -> Goals.SIGNED_IN, () -> { return Goals.SIGNED_IN; })";
+        Expr<Do> expr = read(source, Do.class);
+
+        assertEquals(1, expr.all(Do.Goal.class).size(), "through the call too");
+        Ref.Of2<Do, Supplier<Do.Goal>[], Do> over = Do::over;
+        List<Expr<?>> args = expr.args(over);
+        assertTrue(args.getFirst().kept());
+        assertEquals(Optional.of("() -> Goals.SIGNED_IN"), args.getFirst().label());
+        assertEquals(List.of(Optional.of("Goals.SIGNED_IN")),
+                args.getFirst().all(Do.Goal.class).stream().map(Expr::label).toList());
+        assertEquals(List.of(), args.get(1).all(Do.Goal.class));
+        assertEquals(source + ".first()", ExprTesting.write(expr.add(Do::first), source).source());
     }
 
     @Test

@@ -35,6 +35,7 @@ import org.eclipse.jdt.core.dom.TypeMethodReference;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
+import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
@@ -109,8 +110,8 @@ public final class ExprReader {
                         ? HostExpr.written(type, new Parameter(parameterLabel(reference, source), raw), standIn)
                         : HostExpr.written(type, new MethodRef(source, raw), standIn);
             }
-            case LambdaExpression ignored -> {
-                return kept(type, declared, node, source);
+            case LambdaExpression lambda -> {
+                return kept(type, declared, node, new Kept(source, raw, answered(type, declared, lambda, node)));
             }
             case NullLiteral ignored -> {
                 return kept(type, declared, node, source);
@@ -144,8 +145,29 @@ public final class ExprReader {
     }
 
     private <T> HostExpr<T> kept(Class<T> type, Type declared, SourceNode node, String source) {
-        return HostExpr.written(type, new Kept(source, node.node()), () -> read(declared, node)
-                .or(() -> StandIns.can(type) ? Optional.of(StandIns.of(type, source)) : Optional.empty()));
+        return kept(type, declared, node, new Kept(source, node.node()));
+    }
+
+    private <T> HostExpr<T> kept(Class<T> type, Type declared, SourceNode node, Kept part) {
+        return HostExpr.written(type, part, () -> read(declared, node)
+                .or(() -> StandIns.can(type) ? Optional.of(StandIns.of(type, part.label())) : Optional.empty()));
+    }
+
+    /**
+     * What {@code () -> body} answers where a {@code Supplier<Do>} is taken, read as a {@code Do}; null for any other
+     * lambda, or a supplier whose answer's class is not declared.
+     */
+    private HostExpr<?> answered(Class<?> type, Type declared, LambdaExpression lambda, SourceNode node) {
+        if (type != Supplier.class || !(declared instanceof ParameterizedType supplier) || !lambda.parameters().isEmpty()
+                || !(lambda.getBody() instanceof Expression body)) return null;
+        Type answer = supplier.getActualTypeArguments()[0];
+        Class<?> kind = switch (answer) {
+            case Class<?> plain -> plain;
+            case ParameterizedType generic when generic.getRawType() instanceof Class<?> raw -> raw;
+            case WildcardType wildcard when wildcard.getUpperBounds()[0] instanceof Class<?> bound -> bound;
+            default -> null;
+        };
+        return kind == null ? null : part(kind, answer, node.child(body));
     }
 
     private Optional<Object> constant(Name name, Type declared, SourceNode node) {
@@ -347,7 +369,10 @@ public final class ExprReader {
             Class<?> type = i < fixed ? types[i] : types[fixed].getComponentType();
             // List.of(a, b) where a List<Look> is taken: each element read as a Look, not as the Object E erases to.
             if (element != null && type == Object.class && collection(method)) type = element;
-            Type declared = i < fixed && generic.length == types.length ? generic[i] : type;
+            Type declared = generic.length != types.length ? type : i < fixed ? generic[i]
+                    // over(Supplier<Do>...): each element keeps what it answers; an E... has only its class.
+                    : generic[fixed] instanceof GenericArrayType array
+                            && array.getGenericComponentType() instanceof ParameterizedType each ? each : type;
             args.add(part(type, declared, node.child((Expression) written.get(i))));
         }
         return args;

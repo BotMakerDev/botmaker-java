@@ -5,6 +5,17 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
+## [Unreleased]
+
+### Added
+
+- `HostExpr.allArgs` (2026-12-16): the arguments of every call of a step, not of the first alone.
+
+### Fixed
+
+- `HostExpr.all` finds what a `() -> body` the bot wrote answers (2026-12-16): only a supplier a plugin built was
+  looked through, so `.over(() -> Screens.SHOP.selling)` named nothing once read back.
+
 ## [0.6.1] — 2026-12-15
 
 ### Added

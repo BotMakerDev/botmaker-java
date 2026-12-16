@@ -101,8 +101,15 @@ public final class HostExpr<T> implements Expr<T> {
     /** A value the grammar reads and writes: a literal, an enum constant, a declared value. */
     public record Plain(Object value) implements Part {}
 
-    /** What the host keeps as written and never builds: {@code base * 2}, a lambda. */
-    public record Kept(String label, Expression node) implements Part {}
+    /**
+     * What the host keeps as written and never builds: {@code base * 2}, a lambda. {@code body} is what a
+     * {@code () -> body} given as a {@code Supplier} answers, for {@link #all} to look through; null for any other.
+     */
+    public record Kept(String label, Expression node, HostExpr<?> body) implements Part {
+        public Kept(String label, Expression node) {
+            this(label, node, null);
+        }
+    }
 
     private final Class<T> type;
     private final Part part;
@@ -240,6 +247,7 @@ public final class HostExpr<T> implements Expr<T> {
                 for (Step step : chain.steps()) for (HostExpr<?> arg : step.args()) found.addAll(arg.all(kind));
             }
             case Supplied supplied -> found.addAll(supplied.body().all(kind));
+            case Kept kept when kept.body() != null -> found.addAll(kept.body().all(kind));
             default -> {}
         }
         return List.copyOf(found);
@@ -321,6 +329,15 @@ public final class HostExpr<T> implements Expr<T> {
     @Override
     public List<Expr<?>> args(Ref call) {
         return stepOf(call).<List<Expr<?>>>map(step -> List.copyOf(step.args())).orElse(List.of());
+    }
+
+    @Override
+    public List<Expr<?>> allArgs(Ref call) {
+        Optional<Step> first = stepOf(call);
+        if (first.isEmpty()) return List.of();
+        // A factory or a constructor is called once, where the chain starts: no later step is the same executable.
+        return steps().stream().filter(step -> same(step.method(), first.get().method()))
+                .<Expr<?>>flatMap(step -> step.args().stream()).toList();
     }
 
     @Override

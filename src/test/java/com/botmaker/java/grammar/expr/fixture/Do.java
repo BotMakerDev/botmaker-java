@@ -5,6 +5,7 @@ package com.botmaker.java.grammar.expr.fixture;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * A plain plugin type built by a chain, as the SDK's {@code Do} is: no annotation, no weaving. Each step answers a new
@@ -77,6 +78,12 @@ public final class Do {
     /** A step taking a list of chained values, as the SDK's {@code Button.looks(List<Look>)}. */
     public Do after(List<Do> before) {
         return new Do(picture, goals, "after " + before.size(), check, says, from, to);
+    }
+
+    /** A step taking constants declared after this one, as the SDK's {@code Do.over(Supplier<Do>...)}. */
+    @SafeVarargs
+    public final Do over(Supplier<Goal>... later) {
+        return new Do(picture, goals, "over " + later.length, check, says, from, to);
     }
 
     public Do between(int from, int to) {
