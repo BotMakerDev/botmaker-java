@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `index.ChoiceReader` (2026-12-18): a `@Choices` class's choices read off its bound tree without running it, each its
+  list fact and the list parameter it ranks, or why it does not read; `BotAnnotation.CHOICES`.
+
 ### Removed
 
 - `grammar.chains` (2026-12-17): `ChainReader` and `Alike` are gone. `StandIns`, `EnumStandIns`, `ChainSlots` and

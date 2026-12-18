@@ -29,7 +29,7 @@ no state, no files and no UI: a caller passes text or trees and gets text or tre
 - `types`: `ResolvedType` and its kin, `ProjectAnalyzer` (a project's and its libraries' types, over a `SourceSet` and
   an `index.LibraryIndex`), `MethodSignature`.
 - `index`: `LibraryIndex`, the libraries' types a caller indexes, and `LibraryType`; `PoolReader`, a `@Pools` group's
-  pools read off its bound tree (2026-11-15); `BotIndex`, the whole bot parsed
+  pools read off its bound tree (2026-11-15); `ChoiceReader`, a `@Choices` class's choices the same way (2026-12-18); `BotIndex`, the whole bot parsed
   in one batch with bindings, cached by content, over sources the caller hands in; `nav`, where a binding is used
   (`Usages`, `Uses`, `StructureKind`), the renames and deletes planned from that (`Refactor`, `TypeRename`,
   `TypeDelete`), `OwnBody` (2026-12-16, what a library's deprecated element says replaces it by its own body; the
