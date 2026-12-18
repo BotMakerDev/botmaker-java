@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 LiQiyeDev
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package com.botmaker.java.grammar.chains;
+package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.SourceFormatter;
 import com.botmaker.java.grammar.SourceNode;

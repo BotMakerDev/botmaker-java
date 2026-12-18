@@ -3,7 +3,9 @@
 
 package com.botmaker.java.grammar;
 
-import com.botmaker.java.grammar.chains.ChainReader;
+import com.botmaker.java.grammar.expr.ChainValue;
+import com.botmaker.java.grammar.expr.Chains;
+import com.botmaker.java.grammar.expr.StandIns;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
 import org.eclipse.jdt.core.dom.ClassInstanceCreation;
@@ -38,7 +40,7 @@ import java.util.function.Supplier;
  *   <li>{@code x.m(…)}, through a declared instance factory, where {@code x} is read as part 0. Chains compose
  *       because reading recurses;</li>
  *   <li>a chain type's chain, {@code factory(…).link(…)} or {@code new Owner(…).link(…)}, by its own methods
- *       ({@link ChainReader});</li>
+ *       ({@link ChainValue});</li>
  *   <li>{@code Owner.NAME}, as an enum constant or a {@code public static final} field of a class a plugin
  *       declares.</li>
  * </ul>
@@ -56,7 +58,7 @@ final class ExpressionReader {
     private final List<Class<?>> enums;
     private final List<Class<?>> declared;
     private final BotNames bot;
-    private final ChainReader chains;
+    private final ChainValue chains;
 
     ExpressionReader(ValueGrammar grammar, List<Call> calls, List<Class<?>> enums, List<Class<?>> declared) {
         this(grammar, calls, enums, declared, BotNames.NONE);
@@ -69,7 +71,7 @@ final class ExpressionReader {
         this.enums = List.copyOf(enums);
         this.declared = List.copyOf(declared);
         this.bot = bot == null ? BotNames.NONE : bot;
-        this.chains = new ChainReader(this::chainArgument, this.declared);
+        this.chains = new ChainValue(this::chainArgument, this.declared);
     }
 
     /** This reader, also reading the bot's own constants and managed class literals wherever they appear. */
@@ -121,7 +123,7 @@ final class ExpressionReader {
         PluginType<?> type = grammar.declaration(cls);
         // An interface no call builds itself is read by the calls that build its kinds: a Goal as Goal.of or Goal.done.
         if (type == null && grammar.canonical(cls) == null) {
-            if (ChainReader.chainType(cls)) return value(node, cls, true);
+            if (Chains.chainType(cls)) return value(node, cls, true);
             return builtAsKind(cls) ? value(node, cls, true) : Optional.empty();
         }
         Optional<Object> read = value(node, cls, true);
@@ -140,9 +142,9 @@ final class ExpressionReader {
         if (JdkLiterals.handles(type)) return jdk(type, node);
         Optional<Object> read = value(node, type, true);
         if (read.isPresent() || type.isEnum() || grammar.canonical(type) != null) return read;
-        // The plugin said this part is a type nothing here writes — a flow's Collect::body — so it crosses
-        // as it is written.
-        return Optional.of(node.source());
+        // Code of the bot's (Progress::linked) crosses as a stand-in of the interface the plugin takes; a part of any
+        // other type nothing here writes crosses as it is written.
+        return StandIns.of(type, node).or(() -> Optional.of(node.source()));
     }
 
     /**
@@ -214,7 +216,7 @@ final class ExpressionReader {
     private Optional<Object> construct(SourceNode node, Class<?> expected) {
         ClassInstanceCreation creation = (ClassInstanceCreation) node.node();
         // A chain type's constructor starts its chain: read by the chain reader, which runs its calls.
-        if (expected != null && ChainReader.chainType(expected)) {
+        if (expected != null && Chains.chainType(expected)) {
             Optional<Object> chain = chains.read(expected, node);
             if (chain.isPresent()) return chain;
         }
@@ -242,7 +244,7 @@ final class ExpressionReader {
         }
         // A chain type is read by its own methods, before any declared call; a window edits the bot's chain as its
         // Expr. A chain the reader declines is still read by the type's declaration.
-        if (expected != null && ChainReader.chainType(expected)) {
+        if (expected != null && Chains.chainType(expected)) {
             Optional<Object> chain = chains.read(expected, node);
             if (chain.isPresent()) return chain;
         }
@@ -253,7 +255,7 @@ final class ExpressionReader {
             if (head != invocation) {
                 Optional<Object> chain = value(node.child(head), null, false)
                         .map(Object::getClass)
-                        .filter(ChainReader::chainType)
+                        .filter(Chains::chainType)
                         .flatMap(type -> chains.read(type, node));
                 if (chain.isPresent()) return chain;
             }

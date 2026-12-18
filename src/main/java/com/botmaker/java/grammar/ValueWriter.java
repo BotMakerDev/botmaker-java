@@ -3,8 +3,9 @@
 
 package com.botmaker.java.grammar;
 
-import com.botmaker.java.grammar.chains.ChainReader;
-import com.botmaker.java.grammar.chains.ChainWriter;
+import com.botmaker.java.grammar.expr.ChainWriter;
+import com.botmaker.java.grammar.expr.Chains;
+import com.botmaker.java.grammar.expr.StandIns;
 import com.botmaker.java.parse.JavaLevel;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
@@ -145,6 +146,9 @@ final class ValueWriter {
         if (value == null) return Optional.empty();
         Optional<Expression> named = names.botName(value);
         if (named.isPresent()) return named;
+        // Code of the bot's the reader stood in for (Progress::linked) is written back as the bot wrote it.
+        Optional<String> standIn = StandIns.source(value);
+        if (standIn.isPresent()) return names.dataOnly ? Optional.empty() : asWritten(standIn.get(), names);
         if (type == null) return any(value, names);
         if (type == Supplier.class && value instanceof Supplier<?> lazy) return lazily(lazy, names);
         if (JdkLiterals.handles(type)) return JdkLiterals.node(names.ast, type, value);
@@ -159,9 +163,14 @@ final class ValueWriter {
             // a String is itself, Object or CharSequence, holds text: never read that as Java (2026-11-04). Nor is a
             // String from a run, at any depth: it may be text read off a game.
             if (names.dataOnly) return Optional.empty();
-            return SourceNode.parse(source).map(node -> JavaValue.kept(node).copyInto(names.ast));
+            return asWritten(source, names);
         }
         return type.isInstance(value) ? any(value, names) : Optional.empty();
+    }
+
+    /** An expression the bot wrote, kept by its text, as it stands. */
+    private static Optional<Expression> asWritten(String source, Names names) {
+        return SourceNode.parse(source).map(node -> JavaValue.kept(node).copyInto(names.ast));
     }
 
     /**
@@ -246,7 +255,7 @@ final class ValueWriter {
             ComponentType<?> chosen = grammar.writerOf(type, value);
             return chosen == null ? Optional.empty() : call(chosen, value, names);
         }
-        if (ChainReader.chainType(value.getClass())) return Optional.empty();
+        if (Chains.chainType(value.getClass())) return Optional.empty();
         return value instanceof Record ? record(value, names) : Optional.empty();
     }
 
@@ -303,7 +312,7 @@ final class ValueWriter {
      */
     static boolean losesLinks(ComponentType<?> component, Object value) {
         Class<?> type = value.getClass();
-        return ChainReader.chainType(type) && ownEquals(type) && !keeps(component, value);
+        return Chains.chainType(type) && ownEquals(type) && !keeps(component, value);
     }
 
     private static boolean ownEquals(Class<?> type) {

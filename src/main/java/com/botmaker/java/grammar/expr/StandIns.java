@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 LiQiyeDev
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package com.botmaker.java.grammar.chains;
+package com.botmaker.java.grammar.expr;
+
+import com.botmaker.java.grammar.SourceNode;
+import org.eclipse.jdt.core.dom.LambdaExpression;
+import org.eclipse.jdt.core.dom.MethodReference;
+import org.eclipse.jdt.core.dom.Name;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -11,10 +16,14 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * An argument the reader cannot build, held by its text: a lambda or method reference ({@code Progress::linked}) the
- * bot wrote, as a {@link Proxy} of the parameter's interface. It equals another stand-in of the same text, prints as
- * that text, and throws when called, so a link that uses it becomes an opaque call. It replaces the {@code Held}
- * parts of declared links.
+ * The bot's own code inside a value a plugin holds: a lambda, or a reference to a method of the bot
+ * ({@code Progress::linked}), as a {@link Proxy} of the interface the plugin takes. The bot's classes are not loaded
+ * where its Java is edited, so nothing there can run it: it equals another stand-in of the same text, prints as that
+ * text, is written back as that text, and throws when called.
+ *
+ * <p>An editor reads and edits such a part as the bot wrote it, by the value's {@code Expr}. The stand-in is for a
+ * plugin that is handed the whole value and asks which method a part names; kept for that by the user's call,
+ * 2026-12-17.
  */
 public final class StandIns {
 
@@ -28,6 +37,20 @@ public final class StandIns {
     /** A stand-in of {@code type}, a non-sealed interface, for the argument written {@code source}. */
     public static Object of(Class<?> type, String source) {
         return answering(type, source, null);
+    }
+
+    /**
+     * A stand-in of {@code type} for {@code node}, when it is code of the bot's: a lambda, a method reference or a
+     * name. Empty for any other expression, a call among them, and for a type nothing can stand in for.
+     */
+    public static Optional<Object> of(Class<?> type, SourceNode node) {
+        if (!can(type)) return Optional.empty();
+        return switch (Chains.unwrap(node.node())) {
+            case LambdaExpression ignored -> Optional.of(of(type, node.source()));
+            case MethodReference ignored -> Optional.of(of(type, node.source()));
+            case Name ignored -> Optional.of(of(type, node.source()));
+            case null, default -> Optional.empty();
+        };
     }
 
     /**

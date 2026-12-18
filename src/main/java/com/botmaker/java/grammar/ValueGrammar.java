@@ -3,9 +3,9 @@
 
 package com.botmaker.java.grammar;
 
-import com.botmaker.java.grammar.chains.ChainReader;
-import com.botmaker.java.grammar.chains.ChainSlots;
-import com.botmaker.java.grammar.chains.ChainWriter;
+import com.botmaker.java.grammar.expr.ChainSlots;
+import com.botmaker.java.grammar.expr.ChainWriter;
+import com.botmaker.java.grammar.expr.Chains;
 import com.botmaker.java.grammar.expr.ExprReader;
 import com.botmaker.java.grammar.expr.ExprWriter;
 import com.botmaker.java.grammar.expr.HostExpr;
@@ -329,7 +329,7 @@ public final class ValueGrammar {
      * being no part of the factory. Empty for any other value.
      */
     public Optional<String> unwritable(Object value) {
-        if (value == null || !ChainReader.chainType(value.getClass())) return Optional.empty();
+        if (value == null || !Chains.chainType(value.getClass())) return Optional.empty();
         ComponentType<?> writer = writerOf(value.getClass(), value);
         String shown = value.getClass().getSimpleName();
         String edit = " a run made cannot be written as Java; edit it as the bot wrote it, by its expression.";
@@ -407,7 +407,7 @@ public final class ValueGrammar {
      * arguments typed by the method's parameters. Empty when {@code node} does not read as a {@code type}'s chain.
      */
     public Optional<List<ChainSlots.Slot>> callsOfInitializer(Class<?> type, SourceNode node) {
-        if (!ChainReader.chainType(type)) return Optional.empty();
+        if (!Chains.chainType(type)) return Optional.empty();
         return ExprReader.read(node, type, this)
                 .map(HostExpr::adopt)
                 .flatMap(expr -> ChainSlots.of(expr.steps().stream().map(HostExpr.Step::method).toList(), node));

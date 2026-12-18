@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Removed
+
+- `grammar.chains` (2026-12-17): `ChainReader` and `Alike` are gone. `StandIns`, `EnumStandIns`, `ChainSlots` and
+  `ChainWriter` move to `grammar.expr`, beside `Chains` (the methods a chain's call may name, `chainType`) and
+  `ChainValue` (a chain run to its value, as `ChainReader` ran it). A plugin's stand-in reads back equal to the host's,
+  so nothing compares them alike.
+
 ### Added
 
 - `OwnBody` (2026-12-16): what a deprecated element's own body says replaces it, written as a bot would write it, or

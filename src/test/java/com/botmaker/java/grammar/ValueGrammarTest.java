@@ -3,6 +3,7 @@
 
 package com.botmaker.java.grammar;
 
+import com.botmaker.java.grammar.expr.StandIns;
 import com.botmaker.plugin.api.value.ComponentType;
 import com.botmaker.plugin.api.value.PluginType;
 import org.junit.jupiter.api.Test;
@@ -73,18 +74,22 @@ class ValueGrammarTest {
             }
         }    }
 
-    /** A flow in miniature: parts written as calls inside one call, one of them a name kept as source. */
-    public record Step(String body, String name, List<String> outcomes) {}
+    /** A flow in miniature: parts written as calls inside one call, one of them a method of the bot's. */
+    public record Step(Body body, String name, List<String> outcomes) {}
 
     public record Plan(List<Step> steps, String start) {
         public static Plan of(List<Step> steps, String start) { return new Plan(steps, start); }
         public static Step step(Body body, String name, List<String> outcomes) {
-            return new Step(String.valueOf(body), name, outcomes);
+            return new Step(body, name, outcomes);
         }
     }
 
-    /** The part a step's body is: nothing declares it, so it crosses as the source it is written as. */
+    /** The part a step's body is: nothing declares it, so a reference written there crosses as its stand-in. */
     public interface Body {}
+
+    private static Body body(String reference) {
+        return (Body) StandIns.of(Body.class, reference);
+    }
 
     static final ComponentType<Step> STEP = new ComponentType<>() {
         @Override public Class<Step> type() { return Step.class; }
@@ -95,7 +100,7 @@ class ValueGrammarTest {
         @Override public List<Object> components(Step s) { return List.of(s.body(), s.name(), s.outcomes()); }
         @SuppressWarnings("unchecked")
         @Override public Step build(List<Object> parts) {
-            return new Step((String) parts.get(0), (String) parts.get(1), (List<String>) parts.get(2));
+            return new Step((Body) parts.get(0),(String) parts.get(1), (List<String>) parts.get(2));
         }
     };
 
@@ -311,8 +316,8 @@ class ValueGrammarTest {
     // ---- composites a plugin declares --------------------------------------------------------------------
 
     /**
-     * The SDK's {@code Flow}, in miniature: a call whose parts are a list of calls, strings, and a name kept
-     * as the source it is written as. A list component says only {@code List.class}, so its elements are
+     * A composite in miniature: a call whose parts are a list of calls, strings, and a method reference the bot's
+     * classes are not loaded to make, held by its stand-in and written back as it was. A list component says only {@code List.class}, so its elements are
      * read by their own spelling — a call by its prefix, a literal by its kind.
      */
     @Test
@@ -323,8 +328,8 @@ class ValueGrammarTest {
 
         Plan read = (Plan) GRAMMAR.valueOf(plan, written).orElseThrow();
 
-        assertEquals(new Plan(List.of(new Step("Collect::body", "Collect", List.of("DONE")),
-                new Step("Rest::body", "Rest", List.of())), "Collect"), read);
+        assertEquals(new Plan(List.of(new Step(body("Collect::body"), "Collect", List.of("DONE")),
+                new Step(body("Rest::body"), "Rest", List.of())), "Collect"), read);
         JavaValue spelled = GRAMMAR.spell(plan, read).orElseThrow();
         assertEquals("ValueGrammarTest.Plan.of(List.of(ValueGrammarTest.Plan.step(Collect::body, \"Collect\", "
                 + "List.of(\"DONE\")), ValueGrammarTest.Plan.step(Rest::body, \"Rest\", List.of())), \"Collect\")",
@@ -335,7 +340,7 @@ class ValueGrammarTest {
     @Test
     void aNameThatWouldBeEmptyDeclinesTheWholeValue() {
         // A part kept as source has no Java when it is blank; writing `Plan.step(, …)` would not compile.
-        Plan plan = new Plan(List.of(new Step("", "Collect", List.of())), "Collect");
+        Plan plan = new Plan(List.of(new Step(body(""), "Collect", List.of())), "Collect");
         assertTrue(GRAMMAR.initializer(Plan.class, plan).isEmpty());
     }
 

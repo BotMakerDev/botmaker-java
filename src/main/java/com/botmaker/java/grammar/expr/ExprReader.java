@@ -8,8 +8,6 @@ import com.botmaker.java.grammar.JavaNames;
 import com.botmaker.java.grammar.SourceNames;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
-import com.botmaker.java.grammar.chains.ChainReader;
-import com.botmaker.java.grammar.chains.StandIns;
 import com.botmaker.java.grammar.expr.HostExpr.Constant;
 import com.botmaker.java.grammar.expr.HostExpr.Kept;
 import com.botmaker.java.grammar.expr.HostExpr.MethodRef;
@@ -26,14 +24,10 @@ import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.MethodReference;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NullLiteral;
-import org.eclipse.jdt.core.dom.ParenthesizedExpression;
 import org.eclipse.jdt.core.dom.QualifiedName;
-import org.eclipse.jdt.core.dom.QualifiedType;
 import org.eclipse.jdt.core.dom.SimpleName;
-import org.eclipse.jdt.core.dom.SimpleType;
 import org.eclipse.jdt.core.dom.TypeMethodReference;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
@@ -43,11 +37,8 @@ import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -99,7 +90,7 @@ public final class ExprReader {
     }
 
     private <T> HostExpr<T> part(Class<T> type, Type declared, SourceNode node) {
-        Expression written = unwrap(node.node());
+        Expression written = Chains.unwrap(node.node());
         // A written part keeps its node as written, parentheses and all; its label is what they hold.
         Expression raw = node.node();
         String source = node.child(written).source();
@@ -263,8 +254,8 @@ public final class ExprReader {
     static boolean chained(Class<?> type) {
         if (type == null || type.isPrimitive() || type.isArray() || type == Object.class) return false;
         // A factory answering the type itself makes a chain too (Stop.of("x")): read as calls, it is written as them.
-        if (ChainReader.chainType(type)) return true;
-        for (Method method : publicMethods(type)) {
+        if (Chains.chainType(type)) return true;
+        for (Method method : Chains.publicMethods(type)) {
             if (!Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
                     && !method.isSynthetic() && !method.isBridge() && type.isAssignableFrom(method.getReturnType()))
                 return true;
@@ -276,29 +267,30 @@ public final class ExprReader {
 
     /** {@code node} read as calls one after another, ending in a {@code type}; empty when a call names no method. */
     private <T> Optional<HostExpr<T>> chain(Class<T> type, Type declared, SourceNode node) {
-        Expression top = unwrap(node.node());
+        Expression top = Chains.unwrap(node.node());
         List<MethodInvocation> calls = new ArrayList<>();
         Expression innermost = top;
         Expression receiver = top;
         while (innermost instanceof MethodInvocation call) {
             calls.addFirst(call);
             receiver = call.getExpression();
-            innermost = unwrap(receiver);
+            innermost = Chains.unwrap(receiver);
         }
         List<Step> steps = new ArrayList<>();
         HostExpr<?> base = null;
         Class<?> at;
         if (innermost instanceof ClassInstanceCreation created) {
-            Optional<Step> step = construct(type, created, node);
+            Optional<Step> step = pick(Chains.constructors(type, created, owners), created.arguments(), node, null);
             if (step.isEmpty()) return Optional.empty();
             steps.add(step.get());
             at = step.get().method().getDeclaringClass();
         } else {
             if (calls.isEmpty()) return Optional.empty();
             MethodInvocation first = calls.getFirst();
-            List<Class<?>> factoryOwners = factoryOwners(type, innermost);
+            List<Class<?>> factoryOwners = Chains.factoryOwners(type, innermost, owners);
             if (!factoryOwners.isEmpty()) {
-                Optional<Step> step = call(factories(factoryOwners, first), first, node, elementOf(type, declared));
+                Optional<Step> step = pick(Chains.factories(factoryOwners, first), first.arguments(), node,
+                        elementOf(type, declared));
                 if (step.isEmpty()) return Optional.empty();
                 steps.add(step.get());
                 calls.removeFirst();
@@ -313,7 +305,7 @@ public final class ExprReader {
             }
         }
         for (MethodInvocation call : calls) {
-            Optional<Step> step = call(links(at, call), call, node, null);
+            Optional<Step> step = pick(Chains.links(at, call), call.arguments(), node, null);
             if (step.isEmpty()) return Optional.empty();
             steps.add(step.get());
             at = ((Method) step.get().method()).getReturnType();
@@ -322,39 +314,13 @@ public final class ExprReader {
         return Optional.of(HostExpr.chain(type, base, steps));
     }
 
-    private Optional<Step> construct(Class<?> type, ClassInstanceCreation created, SourceNode node) {
-        if (created.getAnonymousClassDeclaration() != null || created.getExpression() != null) return Optional.empty();
-        Name name = switch (created.getType()) {
-            case SimpleType simple -> simple.getName();
-            case QualifiedType qualified -> qualified.getName();
-            default -> null;
-        };
-        if (name == null) return Optional.empty();
-        List<Executable> found = new ArrayList<>();
-        for (Class<?> owner : candidates(type)) {
-            if (!SourceNames.refersTo(name, JavaNames.canonical(owner))) continue;
-            try {
-                for (Constructor<?> constructor : owner.getConstructors()) {
-                    if (fits(constructor, created.arguments().size())) found.add(constructor);
-                }
-            } catch (LinkageError | SecurityException unloadable) {
-                // Constructors naming a type this loader lacks: none of them is the one written.
-            }
-        }
-        return pick(found, created.arguments(), node, null);
-    }
-
-    private Optional<Step> call(List<Executable> methods, MethodInvocation call, SourceNode node, Class<?> element) {
-        return pick(methods, call.arguments(), node, element);
-    }
-
     /**
-     * Of the overloads, the first whose every argument reads as its parameter and holds a value it takes; else the
+     * Of the overloads, narrowest first, the first whose every argument reads as its parameter and holds a value it takes; else the
      * first that takes as many arguments, those it cannot tell kept as written.
      */
     private Optional<Step> pick(List<Executable> methods, List<?> written, SourceNode node, Class<?> element) {
         Step fallback = null;
-        for (Executable method : narrowestFirst(methods)) {
+        for (Executable method : methods) {
             List<HostExpr<?>> args = arguments(method, written, node, element);
             Step step = new Step(method, args);
             if (args.stream().allMatch(ExprReader::fits)) return Optional.of(step);
@@ -417,115 +383,6 @@ public final class ExprReader {
         return value == null || box(arg.type()).isInstance(value);
     }
 
-    // ---- the methods a call may be ------------------------------------------------------------------------
-
-    private List<Class<?>> factoryOwners(Class<?> type, Expression qualifier) {
-        if (qualifier == null) return List.copyOf(near(type));
-        if (!(qualifier instanceof Name name)) return List.of();
-        return candidates(type).stream().filter(owner -> SourceNames.refersTo(name, JavaNames.canonical(owner)))
-                .toList();
-    }
-
-    private static Set<Class<?>> near(Class<?> type) {
-        Set<Class<?>> near = new LinkedHashSet<>();
-        for (Class<?> at = type; at != null; at = at.getEnclosingClass()) near.add(at);
-        if (type.isSealed()) near.addAll(List.of(type.getPermittedSubclasses()));
-        return near;
-    }
-
-    private List<Class<?>> candidates(Class<?> type) {
-        Set<Class<?>> candidates = near(type);
-        candidates.addAll(owners);
-        for (Class<?> owner : List.copyOf(candidates)) {
-            try {
-                candidates.addAll(List.of(owner.getClasses()));
-            } catch (LinkageError | SecurityException unloadable) {
-                // Nested classes this loader cannot see are no owners.
-            }
-        }
-        return List.copyOf(candidates);
-    }
-
-    private static List<Executable> factories(List<Class<?>> owners, MethodInvocation call) {
-        List<Executable> found = new ArrayList<>();
-        for (Class<?> owner : owners) {
-            for (Method method : publicMethods(owner)) {
-                if (Modifier.isStatic(method.getModifiers()) && named(method, call)) found.add(method);
-            }
-        }
-        return found;
-    }
-
-    private static List<Executable> links(Class<?> type, MethodInvocation call) {
-        List<Executable> found = new ArrayList<>();
-        for (Method method : publicMethods(type)) {
-            if (!Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
-                    && named(method, call)) found.add(method);
-        }
-        return found;
-    }
-
-    private static boolean named(Method method, MethodInvocation call) {
-        return !method.isSynthetic() && !method.isBridge() && method.getReturnType() != void.class
-                && method.getName().equals(call.getName().getIdentifier()) && fits(method, call.arguments().size());
-    }
-
-    private static boolean fits(Executable method, int written) {
-        int declared = method.getParameterCount();
-        return method.isVarArgs() ? written >= declared - 1 : written == declared;
-    }
-
-    private static List<Method> publicMethods(Class<?> type) {
-        try {
-            return List.of(type.getMethods());
-        } catch (LinkageError | SecurityException unloadable) {
-            return List.of();
-        }
-    }
-
-    /**
-     * Overloads in a fixed order, as Java would pick them where it can: fixed arity before varargs, then the narrowest
-     * parameters, then {@code int} before the wider primitives a literal also reads as.
-     */
-    private static List<Executable> narrowestFirst(List<Executable> methods) {
-        return methods.stream()
-                .sorted(Comparator.comparing(Executable::isVarArgs)
-                        // Java's first phase takes no boxing: f(int) before f(Integer) or f(Object) for a literal 5.
-                        .thenComparingInt((Executable method) -> -primitives(method))
-                        .thenComparingInt((Executable method) -> -depth(method))
-                        .thenComparingInt(ExprReader::primitiveRank)
-                        .thenComparing(Executable::toGenericString))
-                .toList();
-    }
-
-    private static final List<Class<?>> PRIMITIVE_ORDER = List.of(boolean.class, int.class, long.class, float.class,
-            double.class, char.class, short.class, byte.class);
-
-    private static int primitives(Executable method) {
-        int count = 0;
-        for (Class<?> type : method.getParameterTypes()) if (type.isPrimitive()) count++;
-        return count;
-    }
-
-    private static int primitiveRank(Executable method) {
-        int rank = 0;
-        for (Class<?> type : method.getParameterTypes()) rank += PRIMITIVE_ORDER.indexOf(type) + 1;
-        return rank;
-    }
-
-    private static int depth(Executable method) {
-        int depth = 0;
-        for (Class<?> type : method.getParameterTypes()) depth += supertypes(type);
-        return depth;
-    }
-
-    private static int supertypes(Class<?> type) {
-        if (type == null) return 0;
-        int count = 1 + supertypes(type.getSuperclass());
-        for (Class<?> each : type.getInterfaces()) count += supertypes(each);
-        return count;
-    }
-
     private static Class<?> box(Class<?> type) {
         if (!type.isPrimitive()) return type;
         return switch (type.getName()) {
@@ -539,11 +396,5 @@ public final class ExprReader {
             case "byte" -> Byte.class;
             default -> Void.class;
         };
-    }
-
-    private static Expression unwrap(Expression expression) {
-        Expression out = expression;
-        while (out instanceof ParenthesizedExpression parenthesized) out = parenthesized.getExpression();
-        return out;
     }
 }

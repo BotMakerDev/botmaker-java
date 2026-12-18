@@ -4,11 +4,10 @@
 package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.SourceNode;
-import com.botmaker.java.grammar.chains.ChainWriter;
-import com.botmaker.java.grammar.chains.ChainWriter.Head;
-import com.botmaker.java.grammar.chains.ChainWriter.Link;
-import com.botmaker.java.grammar.chains.ChainWriter.Piece;
-import com.botmaker.java.grammar.chains.ChainWriter.Spelling;
+import com.botmaker.java.grammar.expr.ChainWriter.Head;
+import com.botmaker.java.grammar.expr.ChainWriter.Link;
+import com.botmaker.java.grammar.expr.ChainWriter.Piece;
+import com.botmaker.java.grammar.expr.ChainWriter.Spelling;
 import com.botmaker.java.grammar.expr.HostExpr.Chain;
 import com.botmaker.java.grammar.expr.HostExpr.Constant;
 import com.botmaker.java.grammar.expr.HostExpr.Kept;

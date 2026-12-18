@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 LiQiyeDev
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package com.botmaker.java.grammar.chains;
+package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.BotNames;
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
-import com.botmaker.java.grammar.chains.fixture.Act;
-import com.botmaker.java.grammar.chains.fixture.Label;
-import com.botmaker.java.grammar.chains.fixture.Mark;
-import com.botmaker.java.grammar.chains.fixture.Shot;
-import com.botmaker.java.grammar.chains.fixture.Tag;
-import com.botmaker.java.grammar.chains.fixture.TwoStep;
+import com.botmaker.java.grammar.expr.chain.fixture.Act;
+import com.botmaker.java.grammar.expr.chain.fixture.Label;
+import com.botmaker.java.grammar.expr.chain.fixture.Mark;
+import com.botmaker.java.grammar.expr.chain.fixture.Shot;
+import com.botmaker.java.grammar.expr.chain.fixture.Tag;
+import com.botmaker.java.grammar.expr.chain.fixture.TwoStep;
 import com.botmaker.plugin.api.value.PluginType;
 import org.eclipse.jdt.core.dom.QualifiedName;
 import org.junit.jupiter.api.Test;
@@ -190,8 +190,8 @@ class ChainReadTest {
     /** Two types whose only factories answer each other: neither is a chain, and asking ends. */
     @Test
     void factoriesAnsweringEachOtherAreNoChain() {
-        assertFalse(ChainReader.chainType(Ping.class));
-        assertFalse(ChainReader.chainType(Pong.class));
+        assertFalse(Chains.chainType(Ping.class));
+        assertFalse(Chains.chainType(Pong.class));
     }
 
     public static final class Ping {

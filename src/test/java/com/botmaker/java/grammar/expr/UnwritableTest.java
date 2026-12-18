@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 LiQiyeDev
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package com.botmaker.java.grammar.chains;
+package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.BotNames;
 import com.botmaker.java.grammar.ValueGrammar;
-import com.botmaker.java.grammar.chains.fixture.Act;
-import com.botmaker.java.grammar.chains.fixture.Tag;
+import com.botmaker.java.grammar.expr.chain.fixture.Act;
+import com.botmaker.java.grammar.expr.chain.fixture.Tag;
 import com.botmaker.java.grammar.expr.fixture.Do;
 import com.botmaker.plugin.api.value.ComponentType;
 import org.junit.jupiter.api.Test;

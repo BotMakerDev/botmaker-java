@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 LiQiyeDev
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-package com.botmaker.java.grammar.chains;
+package com.botmaker.java.grammar.expr;
 
 import com.botmaker.java.grammar.SourceNode;
 import com.botmaker.java.grammar.ValueGrammar;
@@ -66,8 +66,8 @@ public final class ChainSlots {
     public static Optional<List<Slot>> of(List<Executable> steps, SourceNode node) {
         if (node == null || steps.isEmpty()) return Optional.empty();
         List<Expression> written = new ArrayList<>();
-        Expression at = ChainReader.unwrap(node.node());
-        for (; at instanceof MethodInvocation call; at = ChainReader.unwrap(call.getExpression())) written.addFirst(call);
+        Expression at = Chains.unwrap(node.node());
+        for (; at instanceof MethodInvocation call; at = Chains.unwrap(call.getExpression())) written.addFirst(call);
         // A chain started by new Owner(…): the constructor is its first slot.
         if (at instanceof ClassInstanceCreation created) written.addFirst(created);
         if (written.size() != steps.size()) return Optional.empty();
@@ -76,14 +76,14 @@ public final class ChainSlots {
             Executable step = steps.get(i);
             Slot slot = switch (written.get(i)) {
                 case ClassInstanceCreation created when step instanceof Constructor<?> constructor
-                        && ChainReader.fits(constructor, created.arguments().size()) ->
+                        && Chains.fits(constructor, created.arguments().size()) ->
                         new Slot("new " + constructor.getDeclaringClass().getSimpleName(), constructor,
                                 arguments(constructor, created.arguments(), node), text(created, node));
                 case MethodInvocation call when step instanceof Method method
                         && method.getName().equals(call.getName().getIdentifier())
-                        && ChainReader.fits(method, call.arguments().size()) ->
+                        && Chains.fits(method, call.arguments().size()) ->
                         new Slot(method.getName(), method, arguments(method, call.arguments(), node),
-                                ChainReader.opaqueSource(call, node));
+                                text(call, node));
                 default -> null;
             };
             if (slot == null) return Optional.empty();
@@ -96,6 +96,16 @@ public final class ChainSlots {
     private static String text(ClassInstanceCreation created, SourceNode node) {
         return node.text() == null ? created.toString()
                 : node.text().substring(created.getStartPosition(), created.getStartPosition() + created.getLength());
+    }
+
+    /** {@code call} as written without its receiver: {@code check(Facts::x)}. */
+    private static String text(MethodInvocation call, SourceNode node) {
+        if (node.text() != null) {
+            return node.text().substring(call.getName().getStartPosition(), call.getStartPosition() + call.getLength());
+        }
+        String whole = call.toString();
+        String receiver = call.getExpression() == null ? "" : call.getExpression() + ".";
+        return whole.startsWith(receiver) ? whole.substring(receiver.length()) : whole;
     }
 
     private static List<ValueGrammar.Part> arguments(Executable method, List<?> written, SourceNode node) {
@@ -119,15 +129,15 @@ public final class ChainSlots {
     }
 
     /**
-     * The links a value of {@code type} may take: its public {@linkplain ChainReader#link links} on a value, one per
+     * The links a value of {@code type} may take: its public {@linkplain Chains#link links} on a value, one per
      * overload, by name then label; none for a type that is no chain. A sealed type's links are its kinds': pass the
      * value's own class ({@code Button}, not {@code Input}).
      */
     public static List<Link> links(Class<?> type) {
-        if (!ChainReader.chainType(type)) return List.of();
+        if (!Chains.chainType(type)) return List.of();
         List<Link> links = new ArrayList<>();
-        for (Method method : ChainReader.publicMethods(type)) {
-            if (Modifier.isStatic(method.getModifiers()) || !ChainReader.link(method)) continue;
+        for (Method method : Chains.publicMethods(type)) {
+            if (Modifier.isStatic(method.getModifiers()) || !Chains.link(method)) continue;
             links.add(new Link(method, label(method)));
         }
         links.sort(Comparator.comparing(Link::name).thenComparing(Link::label));
