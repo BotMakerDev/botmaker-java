@@ -7,6 +7,7 @@ import com.botmaker.plugin.api.meta.Migrate;
 import com.botmaker.plugin.api.meta.Migrated;
 import com.botmaker.plugin.api.meta.Refactor;
 import com.botmaker.bot.params.Choices;
+import com.botmaker.bot.params.Facts;
 import com.botmaker.bot.params.Param;
 import com.botmaker.bot.pools.Pools;
 import org.eclipse.jdt.core.dom.Annotation;
@@ -66,6 +67,7 @@ public enum BotAnnotation {
     POOLS(Pools.class),
     /** A group of choices, beside the {@code @Param} groups in {@code params/}: a list's entries from a fact (2026-12-18). */
     CHOICES(Choices.class),
+    FACTS(Facts.class),
     /** A refactor that guessed, on a bot's function (2026-09-27). No earlier name: it began in the contract. */
     REFACTOR(Refactor.class),
     /** The author's mapping from one type's values to another's, on a bot's method (2026-10-12). */
