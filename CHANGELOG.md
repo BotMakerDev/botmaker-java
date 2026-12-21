@@ -5,7 +5,7 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
-## [Unreleased]
+## [0.7.0] — 2026-12-21
 
 ### Added
 
@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `HostExpr` runs a chain's calls once (2026-12-16), however often its value is asked: `all` asked it again at every
   part it looked through.
+- Built against botmaker-studio-api 0.24.0 (was 0.23.0).
 
 ### Fixed
 
