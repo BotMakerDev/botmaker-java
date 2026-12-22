@@ -5,6 +5,13 @@ All notable changes to `botmaker-java`.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module uses
 [semantic versioning](https://semver.org/). `release.sh` refuses to cut a version with no section here.
 
+## [Unreleased]
+
+### Added
+
+- `ValueGrammar.components`: every call that gives a type, whichever factory, chain or subtype it is of, for a question
+  about all of them.
+
 ## [0.7.0] — 2026-12-21
 
 ### Added

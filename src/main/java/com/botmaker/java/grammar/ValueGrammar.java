@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Every character of value syntax, in both directions, for the types the bound plugins declare.
@@ -231,6 +232,21 @@ public final class ValueGrammar {
     /** The component that writes {@code type} as a call, or empty when it is written some other way. */
     public Optional<ComponentType<?>> component(Class<?> type) {
         return Optional.ofNullable(canonical(type));
+    }
+
+    /**
+     * Every call that gives a {@code type}: a class declared once per factory, its chains, and those of its subtypes,
+     * which a place of this type takes too. For a question about all of them; {@link #component} is the one that
+     * writes it.
+     */
+    public List<ComponentType<?>> components(Class<?> type) {
+        String name = JavaNames.canonical(type);
+        return Stream.of(writersByName, chainsByName)
+                .flatMap(each -> each.values().stream()).flatMap(List::stream)
+                .filter(component -> {
+                    Class<?> built = classOf(component);
+                    return built != null && (type.isAssignableFrom(built) || JavaNames.canonical(built).equals(name));
+                }).toList();
     }
 
     /**
